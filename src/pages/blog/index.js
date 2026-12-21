@@ -4,6 +4,7 @@ import clsx from 'clsx';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
+import {rehypeSanitizeBlogHtml} from './sanitizeHast.mjs';
 import CodeBlock from '@theme/CodeBlock';
 import Mermaid from '@theme/Mermaid';
 import styles from './styles.module.css';
@@ -306,6 +307,7 @@ export default function Blog() {
                     remarkPlugins={[remarkGfm]}
                     rehypePlugins={[
                       rehypeRaw,
+                      rehypeSanitizeBlogHtml,
                       rehypeCompactCreditBrandSections,
                     ]}
                     components={{

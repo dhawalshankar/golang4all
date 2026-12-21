@@ -3,6 +3,7 @@
 package handler
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -10,6 +11,15 @@ import (
 
 	"golangforall.in/pkg/db"
 )
+
+func isAuthorizedAdmin(r *http.Request) bool {
+	expected := os.Getenv("ADMIN_AUTH_TOKEN")
+	if expected == "" {
+		return false
+	}
+	provided := r.Header.Get("X-Admin-Auth")
+	return subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) == 1
+}
 
 type BlogPost struct {
 	ID        string    `json:"id"`
@@ -30,7 +40,7 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if r.Method != http.MethodGet && r.Header.Get("X-Admin-Auth") != os.Getenv("ADMIN_AUTH_TOKEN") {
+	if r.Method != http.MethodGet && !isAuthorizedAdmin(r) {
 		writeErr(w, http.StatusUnauthorized, "Unauthorized access")
 		return
 	}

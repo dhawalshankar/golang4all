@@ -5,12 +5,16 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 
 	"github.com/cloudinary/cloudinary-go/v2"
 	"github.com/cloudinary/cloudinary-go/v2/api/uploader"
 )
+
+// maxUploadBytes caps the total multipart request body size at 5 MiB.
+const maxUploadBytes = 5 << 20
 
 type UploadResponse struct {
 	URL string `json:"url"`
@@ -29,9 +33,15 @@ func UploadHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 5MB cap to stay safely inside serverless memory limits.
-	if err := r.ParseMultipartForm(5 << 20); err != nil {
-		writeErr(w, http.StatusBadRequest, "file too large or invalid form")
+	// Enforce a hard 5 MiB request body limit before parsing multipart data.
+	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
+	if err := r.ParseMultipartForm(maxUploadBytes); err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			writeErr(w, http.StatusRequestEntityTooLarge, "request body exceeds 5 MB limit")
+			return
+		}
+		writeErr(w, http.StatusBadRequest, "invalid multipart form")
 		return
 	}
 	file, _, err := r.FormFile("image")

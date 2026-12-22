@@ -297,7 +297,7 @@ Install dependencies:
 npm ci
 ```
 
-Start the development server:
+Start the frontend development server:
 
 ```bash
 npm run start
@@ -318,22 +318,86 @@ npm run serve
 
 ### API environment
 
-The Go API functions require the following environment variables:
+The Go API functions under `api/` are Vercel functions. The command
+`npm run start` runs only the Docusaurus frontend and does not start these
+API handlers.
+
+#### Configure environment variables
+
+Copy the example environment file to create a local environment file:
+
+```bash
+cp .env.example .env.local
+```
+
+On Windows PowerShell, use:
+
+```powershell
+Copy-Item .\.env.example .\.env.local
+```
+
+Add valid local values to `.env.local`:
 
 ```env
-ADMIN_AUTH_TOKEN=
 NEON_DATABASE_URL=
 CLOUDINARY_CLOUD_NAME=
 CLOUDINARY_API_KEY=
 CLOUDINARY_API_SECRET=
+ADMIN_AUTH_TOKEN=
 ```
 
-`npm run start` runs the Docusaurus frontend only; it does not run the Vercel
-Go functions under `/api`. Blog data, navbar blog results, and image uploads
-require a Vercel-compatible local runtime or a deployed API, configured with
-these variables. The variable names are also listed in `.env.example`.
+`NEON_DATABASE_URL` is required to initialize the PostgreSQL connection.
+Cloudinary variables are used for image uploads, and `ADMIN_AUTH_TOKEN`
+protects administrative API operations.
 
-Do **not** commit production credentials or secrets to the repository.
+The variable names are also listed in `.env.example`.
+
+Do **not** commit `.env.local`, credentials, tokens, or production secrets to
+the repository.
+
+#### Run the frontend and API together
+
+Install the Vercel CLI globally if it is not already installed:
+
+```bash
+npm install -g vercel
+```
+
+After installing the project dependencies with `npm ci` and configuring
+`.env.local`, start the Vercel development runtime from the repository root:
+
+```bash
+vercel dev --local
+```
+
+The local runtime serves the Docusaurus frontend and the Go functions under
+`/api`. The frontend reaches these handlers using same-origin paths such as
+`/api/posts` and `/api/upload`.
+
+The `--local` option runs without linking the repository to a Vercel project.
+Environment variables must therefore be provided locally in `.env.local`.
+
+#### Test the public posts endpoint
+
+With the Vercel development server running, make a read-only GET request:
+
+```bash
+curl -i http://localhost:3000/api/posts
+```
+
+On Windows PowerShell, use `curl.exe`:
+
+```powershell
+curl.exe -i http://localhost:3000/api/posts
+```
+
+A successful request returns HTTP 200 with a JSON array of published posts.
+
+If the database connection is not configured or available, the endpoint may
+return an HTTP 500 response with a database initialization error.
+
+This smoke test only reads published posts. It does not create, update, or
+delete data.
 
 ---
 

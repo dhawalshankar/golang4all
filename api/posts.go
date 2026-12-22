@@ -3,11 +3,16 @@
 package handler
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"golangforall.in/pkg/db"
 )
@@ -51,7 +56,7 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		handleCreatePost(w, r)
 	case http.MethodPut:
-		handleUpdatePost(w, r)
+		handleUpdatePost(w, r, db.Pool.QueryRow)
 	case http.MethodDelete:
 		handleDeletePost(w, r)
 	default:
@@ -110,7 +115,7 @@ func handleCreatePost(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(post)
 }
 
-func handleUpdatePost(w http.ResponseWriter, r *http.Request) {
+func handleUpdatePost(w http.ResponseWriter, r *http.Request, queryRow func(context.Context, string, ...any) pgx.Row) {
 	var post BlogPost
 	if err := json.NewDecoder(r.Body).Decode(&post); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid body")
@@ -122,17 +127,22 @@ func handleUpdatePost(w http.ResponseWriter, r *http.Request) {
 	}
 	post.UpdatedAt = time.Now()
 
-	tag, err := db.Pool.Exec(r.Context(),
-		`UPDATE posts SET title=$1, content=$2, section=$3, image_url=$4, updated_at=$5
-		 WHERE id=$6`,
-		post.Title, post.Content, post.Section, post.ImageURL, post.UpdatedAt, post.ID,
-	)
+	// Preserve the stored slug for clients that omit it, and return the value that was saved.
+	err := queryRow(r.Context(),
+		`UPDATE posts SET title=$1, content=$2, section=$3, image_url=$4, updated_at=$5,
+		 slug=COALESCE(NULLIF($6, ''), slug) WHERE id=$7 RETURNING slug`,
+		post.Title, post.Content, post.Section, post.ImageURL, post.UpdatedAt, post.Slug, post.ID,
+	).Scan(&post.Slug)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "update failed")
-		return
-	}
-	if tag.RowsAffected() == 0 {
-		writeErr(w, http.StatusNotFound, "post not found")
+		var pgErr *pgconn.PgError
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			writeErr(w, http.StatusNotFound, "post not found")
+		case errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "posts_slug_key":
+			writeErr(w, http.StatusConflict, "slug is already in use")
+		default:
+			writeErr(w, http.StatusInternalServerError, "update failed")
+		}
 		return
 	}
 

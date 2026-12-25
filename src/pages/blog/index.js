@@ -6,6 +6,7 @@ import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
 import {rehypeSanitizeBlogHtml} from './sanitizeHast.mjs';
 import {getNodeText, rehypeArticleHeadings} from './articleHeadings.mjs';
+import {readBlogLocation, subscribeBlogLocation} from './blogLocation.mjs';
 import CodeBlock from '@theme/CodeBlock';
 import Mermaid from '@theme/Mermaid';
 import styles from './styles.module.css';
@@ -182,12 +183,16 @@ export default function Blog() {
       });
   }, []);
 
+  const applyLocation = useCallback(({slug, section}) => {
+    setActiveSlug(slug);
+    setActiveSection(section);
+  }, []);
+
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
+    return subscribeBlogLocation(window, applyLocation);
+  }, [applyLocation]);
 
-    setActiveSlug(params.get('slug'));
-    setActiveSection(params.get('section'));
-
+  useEffect(() => {
     loadPosts();
   }, [loadPosts]);
 
@@ -219,10 +224,7 @@ export default function Blog() {
   function navigate(url) {
     window.history.pushState({}, '', url);
 
-    const params = new URLSearchParams(window.location.search);
-
-    setActiveSlug(params.get('slug'));
-    setActiveSection(params.get('section'));
+    applyLocation(readBlogLocation(window.location.search));
   }
 
   function openPost(post) {

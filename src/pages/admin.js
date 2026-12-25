@@ -1,7 +1,8 @@
 // admin.js
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useCallback, useState, useEffect, useRef } from 'react';
 import Layout from '@theme/Layout';
 import styles from './admin.module.css';
+import { fetchAdminPosts } from '../utils/adminPosts.mjs';
 
 const SECTION_LABELS = {
   fundamentals: 'Fundamentals',
@@ -19,6 +20,8 @@ function getSectionLabel(section) {
 
 export default function AdminPanel() {
   const [posts, setPosts] = useState([]);
+  const [postsLoadError, setPostsLoadError] = useState('');
+  const [postsLoading, setPostsLoading] = useState(false);
   const [title, setTitle] = useState('');
   const [slug, setSlug] = useState('');
   const [content, setContent] = useState('');
@@ -30,14 +33,24 @@ export default function AdminPanel() {
 
   const textareaRef = useRef(null);
 
+  const loadPosts = useCallback(async () => {
+    setPostsLoading(true);
+    setPostsLoadError('');
+
+    try {
+      setPosts(await fetchAdminPosts());
+    } catch (err) {
+      setPostsLoadError(err instanceof Error ? err.message : 'Failed to load posts');
+    } finally {
+      setPostsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (authToken) {
-      fetch('/api/posts')
-        .then((res) => res.json())
-        .then((data) => setPosts(Array.isArray(data) ? data : []))
-        .catch(() => setError('Failed to load posts'));
+      loadPosts();
     }
-  }, [authToken]);
+  }, [authToken, loadPosts]);
 
   const insertAtCursor = (textToInsert) => {
     const textarea = textareaRef.current;
@@ -225,6 +238,15 @@ export default function AdminPanel() {
         </form>
 
         <h2 className={styles.postsHeading}>Posts</h2>
+        {postsLoading && <p role="status">Loading posts...</p>}
+        {postsLoadError && (
+          <div className={styles.error} role="alert">
+            <p>{postsLoadError}</p>
+            <button type="button" className={styles.secondaryButton} onClick={loadPosts}>
+              Retry
+            </button>
+          </div>
+        )}
         <ul className={styles.postList}>
           {posts.map((post) => (
             <li key={post.id} className={styles.postItem}>

@@ -2,6 +2,7 @@
 import React, { useCallback, useState, useEffect, useRef } from 'react';
 import Layout from '@theme/Layout';
 import styles from './admin.module.css';
+import { slugFromTitle, isValidSlug, INVALID_SLUG_MESSAGE } from '../utils/adminSlug.mjs';
 import { fetchAdminPosts } from '../utils/adminPosts.mjs';
 import { IMAGE_ACCEPT, IMAGE_UPLOAD_HINT, uploadAdminImage } from '../utils/adminImageUpload.mjs';
 
@@ -25,6 +26,7 @@ export default function AdminPanel() {
   const [postsLoading, setPostsLoading] = useState(false);
   const [title, setTitle] = useState('');
   const [slug, setSlug] = useState('');
+  const [slugTouched, setSlugTouched] = useState(false);
   const [content, setContent] = useState('');
   const [section, setSection] = useState('fundamentals');
   const [authToken, setAuthToken] = useState('');
@@ -96,6 +98,7 @@ export default function AdminPanel() {
     setEditingId(null);
     setTitle('');
     setSlug('');
+    setSlugTouched(false);
     setContent('');
     setSection('fundamentals');
   };
@@ -104,6 +107,7 @@ export default function AdminPanel() {
     setEditingId(post.id);
     setTitle(post.title);
     setSlug(post.slug);
+    setSlugTouched(false);
     setContent(post.content);
     setSection(post.section);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -114,11 +118,16 @@ export default function AdminPanel() {
     setError('');
 
     const isEditing = editingId !== null;
+    const submittedSlug = isEditing && !slugTouched ? '' : slug;
+    if ((!isEditing || slugTouched) && !isValidSlug(submittedSlug)) {
+      setError(INVALID_SLUG_MESSAGE);
+      return;
+    }
     const url = '/api/posts';
     const method = isEditing ? 'PUT' : 'POST';
     const body = isEditing
-      ? { id: editingId, title, slug, content, section }
-      : { title, slug, content, section };
+      ? { id: editingId, title, slug: submittedSlug, content, section }
+      : { title, slug: submittedSlug, content, section };
 
     const res = await fetch(url, {
       method,
@@ -194,8 +203,17 @@ export default function AdminPanel() {
               Editing post — <button type="button" onClick={resetForm}>cancel</button>
             </p>
           )}
-          <input className={styles.field} placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} required />
-          <input className={styles.field} placeholder="Slug (unique, url-safe)" value={slug} onChange={(e) => setSlug(e.target.value)} required />
+          <input className={styles.field} placeholder="Title" value={title} onChange={(e) => {
+            const nextTitle = e.target.value;
+            setTitle(nextTitle);
+            if (editingId === null && !slugTouched) setSlug(slugFromTitle(nextTitle));
+          }} required />
+          <label htmlFor="admin-slug">Slug (unique, url-safe)</label>
+          <input id="admin-slug" aria-describedby="admin-slug-hint" className={styles.field} placeholder="Slug (unique, url-safe)" value={slug} onChange={(e) => {
+            setSlug(e.target.value);
+            setSlugTouched(true);
+          }} />
+          <p id="admin-slug-hint">Use lowercase letters or digits separated by single hyphens. New titles generate a slug until you edit it.</p>
           <select className={styles.field} value={section} onChange={(e) => setSection(e.target.value)}>
               <option value="fundamentals">Fundamentals</option>
               <option value="backend">Backend Engineering</option>

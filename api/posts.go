@@ -8,8 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"os"
+	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -40,6 +44,16 @@ type BlogPost struct {
 func Handler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
+	var options publicPostsOptions
+	if r.Method == http.MethodGet {
+		var err error
+		options, err = parsePublicPostsOptions(r.URL.RawQuery)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+
 	if err := db.Init(r.Context()); err != nil {
 		writeErr(w, http.StatusInternalServerError, "db init failed")
 		return
@@ -52,7 +66,11 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodGet:
-		handleGetPosts(w, r)
+		if options.paginated || options.search != "" {
+			handleFilteredPosts(w, r, options, db.Pool.Query)
+		} else {
+			handleGetPosts(w, r)
+		}
 	case http.MethodPost:
 		handleCreatePost(w, r)
 	case http.MethodPut:
@@ -174,4 +192,120 @@ func handleDeletePost(w http.ResponseWriter, r *http.Request) {
 func writeErr(w http.ResponseWriter, code int, msg string) {
 	w.WriteHeader(code)
 	json.NewEncoder(w).Encode(map[string]string{"error": msg})
+}
+
+const (
+	defaultPostsLimit   = 20
+	maxPostsLimit       = 100
+	maxPostsOffset      = 1000000
+	maxPostsSearchBytes = 200
+)
+
+type publicPostsOptions struct {
+	paginated bool
+	limit     int
+	offset    int
+	search    string
+}
+
+func parsePublicPostsOptions(rawQuery string) (publicPostsOptions, error) {
+	options := publicPostsOptions{limit: defaultPostsLimit}
+	values, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return options, errors.New("invalid query parameters")
+	}
+	if limit, present := values["limit"]; present {
+		options.paginated = true
+		if len(limit) != 1 {
+			return options, errors.New("limit must be an integer from 1 to 100")
+		}
+		options.limit, err = strconv.Atoi(limit[0])
+		if err != nil || options.limit < 1 || options.limit > maxPostsLimit {
+			return options, errors.New("limit must be an integer from 1 to 100")
+		}
+	}
+	if offset, present := values["offset"]; present {
+		options.paginated = true
+		if len(offset) != 1 {
+			return options, errors.New("offset must be an integer from 0 to 1000000")
+		}
+		options.offset, err = strconv.Atoi(offset[0])
+		if err != nil || options.offset < 0 || options.offset > maxPostsOffset {
+			return options, errors.New("offset must be an integer from 0 to 1000000")
+		}
+	}
+	if search, present := values["q"]; present {
+		if len(search) != 1 || !utf8.ValidString(search[0]) || strings.ContainsRune(search[0], '\x00') {
+			return options, errors.New("q must be a single UTF-8 string without NUL bytes")
+		}
+		options.search = strings.TrimSpace(search[0])
+		if len(options.search) > maxPostsSearchBytes {
+			return options, errors.New("q must be at most 200 bytes")
+		}
+	}
+	return options, nil
+}
+
+type publicPostsPage struct {
+	Posts      []BlogPost `json:"posts"`
+	Limit      int        `json:"limit"`
+	Offset     int        `json:"offset"`
+	HasMore    bool       `json:"hasMore"`
+	NextOffset *int       `json:"nextOffset"`
+}
+
+func handleFilteredPosts(w http.ResponseWriter, r *http.Request, options publicPostsOptions, query func(context.Context, string, ...any) (pgx.Rows, error)) {
+	// Match the search literally (including SQL wildcard characters) across all three fields.
+	// The ID tie-breaker keeps pagination deterministic when creation times are identical.
+	sql := `SELECT id, title, slug, content, section, COALESCE(image_url, ''), created_at, updated_at
+	 FROM posts WHERE published = true AND ($1::text = '' OR
+	 strpos(lower(title), lower($1::text)) > 0 OR
+	 strpos(lower(content), lower($1::text)) > 0 OR
+	 strpos(lower(section), lower($1::text)) > 0)
+	 ORDER BY created_at DESC, id DESC`
+	args := []any{options.search}
+	if options.paginated {
+		// Request one extra row to determine whether a next page exists without a COUNT query.
+		sql += " LIMIT $2 OFFSET $3"
+		args = append(args, options.limit+1, options.offset)
+	}
+	rows, err := query(r.Context(), sql, args...)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "query failed")
+		return
+	}
+	defer rows.Close()
+
+	var posts []BlogPost
+	for rows.Next() {
+		var p BlogPost
+		if err := rows.Scan(&p.ID, &p.Title, &p.Slug, &p.Content, &p.Section, &p.ImageURL, &p.CreatedAt, &p.UpdatedAt); err != nil {
+			writeErr(w, http.StatusInternalServerError, "row scan failed")
+			return
+		}
+		posts = append(posts, p)
+	}
+	if err := rows.Err(); err != nil {
+		writeErr(w, http.StatusInternalServerError, "row iteration failed")
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+	if !options.paginated {
+		// Search alone retains the legacy unpaged response shape.
+		json.NewEncoder(w).Encode(posts)
+		return
+	}
+	page := publicPostsPage{Posts: posts, Limit: options.limit, Offset: options.offset}
+	if page.Posts == nil {
+		page.Posts = []BlogPost{}
+	}
+	if len(posts) > options.limit {
+		page.Posts = posts[:options.limit]
+		page.HasMore = true
+		if next := options.offset + options.limit; next <= maxPostsOffset {
+			page.NextOffset = &next
+		}
+	}
+	json.NewEncoder(w).Encode(page)
 }

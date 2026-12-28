@@ -176,6 +176,38 @@ The Go handlers in `api/posts.go` and `api/upload.go` are deployed as Vercel
 functions; the posts endpoint returns published content for the blog and navbar
 search.
 
+### Optional public post search and pagination
+
+`GET /api/posts` without pagination keeps the existing JSON array response
+(`null` when no posts match). `q` optionally searches title, content and section
+for a case-insensitive literal substring (including `%` or `_`), with a maximum
+of 200 UTF-8 bytes after trimming whitespace. Blank search is ignored.
+
+Pass `limit` (1–100, default 20 when only `offset` is provided) or `offset`
+(0–1,000,000, default 0) to opt into pagination. Malformed, out-of-range or
+repeated parameter values return HTTP 400. For example:
+
+```text
+GET /api/posts?q=golang&limit=20&offset=0
+```
+
+```json
+{
+  "posts": [],
+  "limit": 20,
+  "offset": 0,
+  "hasMore": false,
+  "nextOffset": null
+}
+```
+
+When more matches exist, `hasMore` is true and `nextOffset` is the offset for
+the next request (or `null` at the supported offset ceiling). Preserve the
+search and limit while changing the offset. Empty pages contain `posts: []`.
+Paginated requests sort by creation time descending and then by ID descending;
+newly published or deleted posts between requests may shift offset pages.
+All public requests continue to return only published posts.
+
 ---
 
 ## 🔐 Security

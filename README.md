@@ -252,7 +252,8 @@ golangforall/
 │   └── upload.go
 ├── docs/
 ├── migrations/
-│   └── 001_create_posts.sql
+│   ├── 001_create_posts.sql
+│   └── 002_align_post_sections.sql
 ├── pkg/
 │   └── db/
 ├── src/
@@ -354,6 +355,37 @@ The variable names are also listed in `.env.example`.
 
 Do **not** commit `.env.local`, credentials, tokens, or production secrets to
 the repository.
+
+#### Database migrations
+
+For a fresh PostgreSQL database, apply `migrations/001_create_posts.sql` and
+then `migrations/002_align_post_sections.sql` in that order. For an existing
+database already initialized by `001`, apply only `002`. The second migration
+replaces the original `posts_section_check` constraint in a transaction and
+can be reapplied with the same result. Schedule the schema change appropriately
+because PostgreSQL locks the table while replacing and validating the check.
+
+The seven current admin/public section keys are `fundamentals`, `backend`,
+`systems`, `projects`, `now`, `meetups`, and `announcements`. The database also
+continues to accept the legacy keys `tutorials`, `india-tech`, `jobs`, and
+`news` so existing posts retain their original data and remain editable at the
+database level. They are not additional admin dropdown options; recategorizing
+legacy posts into a current public section is a separate editorial decision,
+not part of this migration.
+
+To verify the migrations without accessing the application's database, use a
+local Docker daemon with the PostgreSQL 16 Alpine image installed:
+
+```bash
+docker pull postgres:16-alpine
+bash tests/verify_post_sections.sh
+```
+
+The test creates and removes its own PostgreSQL container without network
+access, port mappings, or host directory mounts. It checks legacy row
+preservation, inserts and updates with all current section keys, rejection of
+unknown keys, and safely reapplying `002`. Do not run a migration test on your
+live database.
 
 #### Run the frontend and API together
 

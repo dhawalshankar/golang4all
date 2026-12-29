@@ -6,8 +6,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"mime"
 	"net/http"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/cloudinary/cloudinary-go/v2"
 	"github.com/cloudinary/cloudinary-go/v2/api/uploader"
@@ -44,18 +48,30 @@ func UploadHandler(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid multipart form")
 		return
 	}
-	file, _, err := r.FormFile("image")
+	file, header, err := r.FormFile("image")
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "missing 'image' field")
 		return
 	}
 	defer file.Close()
 
-	cld, err := cloudinary.NewFromParams(
-		os.Getenv("CLOUDINARY_CLOUD_NAME"),
-		os.Getenv("CLOUDINARY_API_KEY"),
-		os.Getenv("CLOUDINARY_API_SECRET"),
-	)
+	if err := validateUploadImage(file, header.Filename, header.Header.Get("Content-Type")); err != nil {
+		if errors.Is(err, errUnsupportedImage) {
+			writeErr(w, http.StatusUnsupportedMediaType, "unsupported or mismatched image type")
+		} else {
+			writeErr(w, http.StatusBadRequest, "could not read image")
+		}
+		return
+	}
+
+	cloudName := strings.TrimSpace(os.Getenv("CLOUDINARY_CLOUD_NAME"))
+	apiKey := strings.TrimSpace(os.Getenv("CLOUDINARY_API_KEY"))
+	apiSecret := strings.TrimSpace(os.Getenv("CLOUDINARY_API_SECRET"))
+	if cloudName == "" || apiKey == "" || apiSecret == "" {
+		writeErr(w, http.StatusServiceUnavailable, "image storage is not configured")
+		return
+	}
+	cld, err := cloudinary.NewFromParams(cloudName, apiKey, apiSecret)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "storage client init failed")
 		return
@@ -73,3 +89,35 @@ func UploadHandler(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(UploadResponse{URL: result.SecureURL})
 }
 
+var errUnsupportedImage = errors.New("unsupported image type")
+
+// validateUploadImage sniffs bytes independently of the supplied name and MIME
+// type. A generic multipart Content-Type is allowed, but explicit types must
+// match the detected JPEG, PNG, GIF, or WebP signature.
+func validateUploadImage(file io.ReadSeeker, filename, declaredType string) error {
+	var prefix [512]byte
+	n, err := io.ReadFull(file, prefix[:])
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return err
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+
+	detected := http.DetectContentType(prefix[:n])
+	extensions := map[string]string{
+		".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
+		".gif": "image/gif", ".webp": "image/webp",
+	}
+	expected, ok := extensions[strings.ToLower(filepath.Ext(filename))]
+	if !ok || detected != expected {
+		return errUnsupportedImage
+	}
+	if declaredType != "" {
+		mediaType, _, err := mime.ParseMediaType(declaredType)
+		if err != nil || (mediaType != "application/octet-stream" && mediaType != detected) {
+			return errUnsupportedImage
+		}
+	}
+	return nil
+}

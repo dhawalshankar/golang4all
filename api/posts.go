@@ -3,10 +3,12 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -70,7 +72,7 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 		if options.paginated || options.search != "" {
 			handleFilteredPosts(w, r, options, db.Pool.Query)
 		} else {
-			handleGetPosts(w, r)
+			handleGetPosts(w, r, db.Pool.Query)
 		}
 	case http.MethodPost:
 		handleCreatePost(w, r, db.Pool.QueryRow)
@@ -83,8 +85,8 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func handleGetPosts(w http.ResponseWriter, r *http.Request) {
-	rows, err := db.Pool.Query(r.Context(),
+func handleGetPosts(w http.ResponseWriter, r *http.Request, query func(context.Context, string, ...any) (pgx.Rows, error)) {
+	rows, err := query(r.Context(),
 		`SELECT id, title, slug, content, section, image_url, created_at, updated_at
 		 FROM posts WHERE published = true ORDER BY created_at DESC`)
 	if err != nil {
@@ -101,6 +103,10 @@ func handleGetPosts(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		posts = append(posts, p)
+	}
+	if err := rows.Err(); err != nil {
+		writeErr(w, http.StatusInternalServerError, "row iteration failed")
+		return
 	}
 
 	w.WriteHeader(http.StatusOK)
@@ -120,10 +126,30 @@ func duplicateSlug(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "posts_slug_key"
 }
 
+// maxPostBodyBytes limits the complete JSON request (Markdown and metadata) to 1 MiB.
+const maxPostBodyBytes = 1 << 20
+
+func decodePost(w http.ResponseWriter, r *http.Request, post *BlogPost) bool {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPostBodyBytes))
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeErr(w, http.StatusRequestEntityTooLarge, "request body exceeds 1 MB limit")
+		} else {
+			writeErr(w, http.StatusBadRequest, "invalid body")
+		}
+		return false
+	}
+	if err := json.NewDecoder(bytes.NewReader(body)).Decode(post); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid body")
+		return false
+	}
+	return true
+}
+
 func handleCreatePost(w http.ResponseWriter, r *http.Request, queryRow func(context.Context, string, ...any) pgx.Row) {
 	var post BlogPost
-	if err := json.NewDecoder(r.Body).Decode(&post); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid body")
+	if !decodePost(w, r, &post) {
 		return
 	}
 	if post.Title == "" || post.Slug == "" || post.Content == "" || post.Section == "" {
@@ -157,8 +183,7 @@ func handleCreatePost(w http.ResponseWriter, r *http.Request, queryRow func(cont
 
 func handleUpdatePost(w http.ResponseWriter, r *http.Request, queryRow func(context.Context, string, ...any) pgx.Row) {
 	var post BlogPost
-	if err := json.NewDecoder(r.Body).Decode(&post); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid body")
+	if !decodePost(w, r, &post) {
 		return
 	}
 	if post.ID == "" {

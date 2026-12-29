@@ -80,3 +80,60 @@ func TestHandleUpdatePostSlugErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestHandleGetPostsPublishedFilterAndErrors(t *testing.T) {
+	t.Run("filters published posts and returns JSON array", func(t *testing.T) {
+		rows := &paginationTestRows{
+			posts: []BlogPost{{ID: "1", Title: "Go Generics", Slug: "go-generics", Section: "Go"}},
+		}
+		req := httptest.NewRequest(http.MethodGet, "/api/posts", nil)
+		rec := httptest.NewRecorder()
+
+		handleGetPosts(rec, req, func(_ context.Context, sql string, _ ...any) (pgx.Rows, error) {
+			if !strings.Contains(sql, "WHERE published = true") {
+				t.Fatalf("expected SQL to filter published = true, got: %s", sql)
+			}
+			return rows, nil
+		})
+
+		if rec.Code != http.StatusOK || !rows.closed {
+			t.Fatalf("expected 200 and closed rows, got status=%d closed=%v", rec.Code, rows.closed)
+		}
+		var posts []BlogPost
+		if err := json.NewDecoder(rec.Body).Decode(&posts); err != nil || len(posts) != 1 || posts[0].ID != "1" {
+			t.Fatalf("unexpected decoded posts %+v (err=%v)", posts, err)
+		}
+	})
+
+	for _, tc := range []struct {
+		name     string
+		queryErr error
+		rows     *paginationTestRows
+		wantMsg  string
+	}{
+		{"query error", errors.New("db offline"), nil, "query failed"},
+		{"row scan error", nil, &paginationTestRows{posts: []BlogPost{{ID: "1"}}, scanErr: errors.New("bad col")}, "row scan failed"},
+		{"row iteration error", nil, &paginationTestRows{posts: []BlogPost{{ID: "1"}}, iterErr: errors.New("stream cut")}, "row iteration failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/posts", nil)
+			rec := httptest.NewRecorder()
+
+			handleGetPosts(rec, req, func(context.Context, string, ...any) (pgx.Rows, error) {
+				return tc.rows, tc.queryErr
+			})
+
+			if rec.Code != http.StatusInternalServerError {
+				t.Fatalf("expected HTTP 500, got %d", rec.Code)
+			}
+			body := strings.TrimSpace(rec.Body.String())
+			if strings.HasPrefix(body, "[") {
+				t.Fatalf("expected error object without partial JSON array, got: %s", body)
+			}
+			var response struct{ Error string }
+			if err := json.NewDecoder(strings.NewReader(body)).Decode(&response); err != nil || response.Error != tc.wantMsg {
+				t.Fatalf("expected error %q, got %q (err=%v)", tc.wantMsg, response.Error, err)
+			}
+		})
+	}
+}

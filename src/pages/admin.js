@@ -4,6 +4,7 @@ import Layout from '@theme/Layout';
 import styles from './admin.module.css';
 import { slugFromTitle, isValidSlug, INVALID_SLUG_MESSAGE } from '../utils/adminSlug.mjs';
 import { fetchAdminPosts } from '../utils/adminPosts.mjs';
+import { deleteAdminPost } from '../utils/adminPostDeletion.mjs';
 import { IMAGE_ACCEPT, IMAGE_UPLOAD_HINT, uploadAdminImage } from '../utils/adminImageUpload.mjs';
 
 const SECTION_LABELS = {
@@ -32,9 +33,12 @@ export default function AdminPanel() {
   const [authToken, setAuthToken] = useState('');
   const [error, setError] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
+  const [deleteStatus, setDeleteStatus] = useState('');
   const [editingId, setEditingId] = useState(null); // null = create mode, else = editing this post's id
 
   const textareaRef = useRef(null);
+  const deletionPendingRef = useRef(false);
 
   const loadPosts = useCallback(async () => {
     setPostsLoading(true);
@@ -78,7 +82,8 @@ export default function AdminPanel() {
   const handleImageUpload = async (e) => {
     const input = e.currentTarget;
     const file = input.files[0];
-    if (!file) return;
+    if (!file || deletionPendingRef.current) return;
+    setDeleteStatus('');
     setUploading(true);
     setError('');
 
@@ -104,6 +109,7 @@ export default function AdminPanel() {
   };
 
   const startEdit = (post) => {
+    setDeleteStatus('');
     setEditingId(post.id);
     setTitle(post.title);
     setSlug(post.slug);
@@ -115,6 +121,8 @@ export default function AdminPanel() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (deletionPendingRef.current) return;
+    setDeleteStatus('');
     setError('');
 
     const isEditing = editingId !== null;
@@ -151,18 +159,29 @@ export default function AdminPanel() {
     }
   };
 
-  const handleDeletePost = async (id) => {
-    const res = await fetch(`/api/posts?id=${id}`, {
-      method: 'DELETE',
-      headers: { 'X-Admin-Auth': authToken },
+  const handleDeletePost = (post) => {
+    return deleteAdminPost({
+      post,
+      authToken,
+      pendingRef: deletionPendingRef,
+      confirmDelete: (message) => window.confirm(message),
+      onPending: (pending) => {
+        setDeletingId(pending ? post.id : null);
+        if (pending) {
+          setError('');
+          setDeleteStatus(`Deleting "${post.title}"…`);
+        }
+      },
+      onError: (message) => {
+        setError(message);
+        setDeleteStatus('');
+      },
+      onDeleted: (id) => {
+        setPosts((previous) => previous.filter((p) => p.id !== id));
+        if (editingId === id) resetForm();
+        setDeleteStatus(`Deleted "${post.title}".`);
+      },
     });
-    if (res.ok) {
-      setPosts(posts.filter((p) => p.id !== id));
-      if (editingId === id) resetForm(); // agar jo post edit ho raha tha wahi delete ho gaya
-    } else {
-      const data = await res.json();
-      setError(data.error || 'Delete failed');
-    }
   };
 
   if (!authToken) {
@@ -196,6 +215,7 @@ export default function AdminPanel() {
           <p>Write, publish, and manage community posts.</p>
         </header>
         {error && <p className={styles.error} role="alert">{error}</p>}
+        <div role="status">{deleteStatus}</div>
 
         <form onSubmit={handleSubmit} className={styles.form}>
           {editingId && (
@@ -235,7 +255,7 @@ export default function AdminPanel() {
               accept={IMAGE_ACCEPT}
               aria-describedby="admin-image-hint"
               onChange={handleImageUpload}
-              disabled={uploading}
+              disabled={uploading || deletingId !== null}
             />
             {uploading && <span className={styles.uploadStatus} role="status">Uploading...</span>}
           </div>
@@ -250,7 +270,7 @@ export default function AdminPanel() {
             required
           />
 
-          <button className={styles.submitButton} type="submit">{editingId ? 'Update' : 'Publish'}</button>
+          <button className={styles.submitButton} type="submit" disabled={deletingId !== null}>{editingId ? 'Update' : 'Publish'}</button>
         </form>
 
         <h2 className={styles.postsHeading}>Posts</h2>
@@ -258,7 +278,7 @@ export default function AdminPanel() {
         {postsLoadError && (
           <div className={styles.error} role="alert">
             <p>{postsLoadError}</p>
-            <button type="button" className={styles.secondaryButton} onClick={loadPosts}>
+            <button type="button" className={styles.secondaryButton} onClick={loadPosts} disabled={deletingId !== null}>
               Retry
             </button>
           </div>
@@ -271,8 +291,10 @@ export default function AdminPanel() {
                 {post.title}
               </span>
               <span className={styles.postActions}>
-                <button className={styles.secondaryButton} onClick={() => startEdit(post)}>Edit</button>
-                <button className={styles.secondaryButton} onClick={() => handleDeletePost(post.id)}>Delete</button>
+                <button className={styles.secondaryButton} onClick={() => startEdit(post)} disabled={deletingId !== null}>Edit</button>
+                <button className={styles.secondaryButton} onClick={() => handleDeletePost(post)} disabled={deletingId !== null || postsLoading || uploading}>
+                  {deletingId === post.id ? 'Deleting…' : 'Delete'}
+                </button>
               </span>
             </li>
           ))}

@@ -6,7 +6,7 @@ GolangForAll is a community initiative for people who **learn, build, teach, and
 
 Go already has its official home at [go.dev](https://go.dev). GolangForAll is not here to replace it.
 
-We are here to bring **people** together.
+We are here to bring **people** together—now a strong community of **100+ members** with local chapters in **Delhi** and **Kanpur**.
 
 ## What We Do
 

@@ -509,7 +509,7 @@ Some things we want to explore as the community grows:
 
 GolangForAll is more than the website.
 
-It is developers learning together, building together, and meeting each other.
+It is a strong community of **100+ members**—with local chapters in **Delhi** and **Kanpur**—learning together, building together, and meeting each other.
 
 **Learn. Build. Share. Meet.**
 

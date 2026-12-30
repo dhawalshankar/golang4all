@@ -8,7 +8,7 @@ GolangForAll meetups are informal get-togethers for Go developers to meet, learn
 
 ## Where
 
-Meetups currently happen mostly in the **NCR** and **Kanpur/Lucknow** region. As the community grows, we'd like this to expand to more cities.
+We are a growing community of **100+ members** with local chapters in **Delhi** and **Kanpur** (with meetups across the **NCR** and **Kanpur/Lucknow** region). As the community grows, we'd like this to expand to more cities.
 
 ## How to find out about the next one
 

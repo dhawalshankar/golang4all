@@ -59,9 +59,10 @@ export default function About() {
           <div className={styles.sectionBody}>
             <h2>Make room for more people.</h2>
             <p>
-              Right now that means meetups around NCR and Kanpur/Lucknow, a
-              community WhatsApp group, and a blog open to anyone who wants to
-              write about what they&apos;ve actually built.
+              Right now we&apos;re a strong community of 100+ members with local
+              chapters in Delhi and Kanpur (plus meetups across NCR and
+              Kanpur/Lucknow), an active WhatsApp group, and a blog open to
+              anyone who wants to write about what they&apos;ve actually built.
             </p>
             <p>
               Want to speak, write, or host a meetup in your own city?{' '}

@@ -23,9 +23,9 @@ export default function Home() {
                 <span>together.</span>
               </h1>
               <p className={styles.heroDescription}>
-                A community for people who learn, build, teach, and contribute
-                with Go. Find your people, share what you know, and make
-                something useful.
+                A growing community of 100+ members who learn, build, teach, and
+                contribute with Go—with local chapters in Delhi and Kanpur. Find
+                your people, share what you know, and make something useful.
               </p>
               <div className={styles.heroActions}>
                 <Link className={styles.primaryButton} to="/docs/intro">
@@ -82,8 +82,8 @@ export default function Home() {
               <span className={styles.cardNumber}>01 / MEET</span>
               <h3>Meetups &amp; conversations</h3>
               <p>
-                Meet developers in your city, swap ideas, and make room for
-                thoughtful conversations.
+                Meet developers through our local chapters in Delhi and Kanpur,
+                swap ideas, and make room for thoughtful conversations.
               </p>
               <span className={styles.cardLink}>Find a meetup <span aria-hidden="true">↗</span></span>
             </Link>

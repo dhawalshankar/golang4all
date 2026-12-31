@@ -361,6 +361,48 @@
   font-weight: 650;
 }
 
+.opportunitiesStrip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2rem;
+  margin-top: 1.5rem;
+  border: 1px solid var(--home-line);
+  border-radius: 0.9rem;
+  background: linear-gradient(120deg, rgba(8, 126, 157, 0.05), transparent 60%);
+  padding: 1.45rem 1.7rem;
+  color: inherit;
+  transition: border-color 160ms ease, transform 160ms ease;
+}
+
+.opportunitiesStrip:hover {
+  border-color: var(--home-accent);
+  transform: translateY(-2px);
+  color: inherit;
+}
+
+.opportunitiesStrip h3 {
+  margin: 0.55rem 0 0.35rem;
+  font-size: 1.25rem;
+  font-weight: 680;
+  letter-spacing: -0.03em;
+}
+
+.opportunitiesStrip p {
+  margin: 0;
+  color: var(--home-muted);
+  font-size: 0.93rem;
+  line-height: 1.6;
+}
+
+.stripAction {
+  flex-shrink: 0;
+  color: var(--home-accent);
+  font-size: 0.9rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
 .story {
   display: grid;
   grid-template-columns: 0.7fr 1.6fr 0.85fr;
@@ -600,6 +642,13 @@
 
   .cardLink {
     padding-top: 1rem;
+  }
+
+  .opportunitiesStrip {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 1rem;
+    padding: 1.25rem;
   }
 
   .story {

@@ -115,6 +115,11 @@ const config = {
           position: 'left',
         },
         {
+          to: '/opportunities',
+          label: 'Opportunities',
+          position: 'left',
+        },
+        {
           to: '/docs/intro',
           label: 'Docs',
           position: 'left',
@@ -137,6 +142,7 @@ const config = {
             {label: 'Home', to: '/'},
             {label: 'Docs', to: '/docs/intro'},
             {label: 'Blog', to: '/blog'},
+            {label: 'Opportunities', to: '/opportunities'},
             {label: 'About', to: '/about'},
           ],
         },

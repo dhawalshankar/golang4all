@@ -68,3 +68,55 @@ test('/admin loads posts and inserts an uploaded image using mocked APIs', async
   await expect(page.getByPlaceholder('Content (markdown)')).toHaveValue(`\n\n![smoke](${imageURL})\n\n`);
   expect(uploadCount).toBe(1);
 });
+
+test('/opportunities renders mocked India listings and filters open-source repos', async ({ page }) => {
+  await page.route('**/api/opportunities?*', async (route) => {
+    expect(route.request().method()).toBe('GET');
+    await route.fulfill({
+      json: {
+        configured: true,
+        cached: false,
+        fetchedAt: '2026-12-31T08:00:00Z',
+        jobs: [
+          {
+            title: 'Go Backend Engineer',
+            company: 'Acme India',
+            location: 'Bengaluru, India',
+            postedAt: '1 day ago',
+            source: 'Company Site',
+            url: 'https://example.test/job',
+          },
+        ],
+        hackathons: [
+          {
+            title: 'India Go Hackathon',
+            date: 'Jan 24',
+            location: 'New Delhi, India',
+            description: 'Build Go services.',
+            url: 'https://example.test/hackathon',
+          },
+        ],
+        conferences: [
+          {
+            title: 'GopherConf India',
+            date: 'Mar 14',
+            location: 'Bengaluru, India',
+            description: 'Annual Go conference.',
+            url: 'https://example.test/conf',
+          },
+        ],
+      },
+    });
+  });
+
+  const response = await page.goto('/opportunities');
+  expect(response?.status()).toBe(200);
+  await expect(page.getByRole('heading', { level: 1, name: /Go opportunities across India\./i })).toBeVisible();
+  await expect(page.getByText('Go Backend Engineer')).toBeVisible();
+  await expect(page.getByText('India Go Hackathon')).toBeVisible();
+  await expect(page.getByText('GopherConf India')).toBeVisible();
+
+  await page.getByRole('button', { name: 'GitLab', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'GitLab Runner' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Kubernetes' })).toBeHidden();
+});

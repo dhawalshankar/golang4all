@@ -377,11 +377,15 @@ CLOUDINARY_CLOUD_NAME=
 CLOUDINARY_API_KEY=
 CLOUDINARY_API_SECRET=
 ADMIN_AUTH_TOKEN=
+SERPAPI_KEY=
 ```
 
 `NEON_DATABASE_URL` is required to initialize the PostgreSQL connection.
 Cloudinary variables are used for image uploads, and `ADMIN_AUTH_TOKEN`
-protects administrative API operations.
+protects administrative API operations. `SERPAPI_KEY` powers the cached
+`/api/opportunities` endpoint for live Go jobs, hackathons, and conferences
+across India; without it, `/opportunities` degrades gracefully and still shows
+the curated open-source Go repositories.
 
 The variable names are also listed in `.env.example`.
 

@@ -106,6 +106,18 @@ export default function Home() {
               <span className={styles.cardLink}>Get involved <span aria-hidden="true">↗</span></span>
             </Link>
           </div>
+
+          <Link className={styles.opportunitiesStrip} to="/opportunities">
+            <div>
+              <span className={styles.cardNumber}>04 / OPPORTUNITIES ACROSS INDIA</span>
+              <h3>Go jobs, hackathons, conferences &amp; open source</h3>
+              <p>
+                Discover live Go roles and events across India, plus major Go
+                repositories on GitHub, GitLab, Bitbucket, Codeberg, and Gerrit.
+              </p>
+            </div>
+            <span className={styles.stripAction}>Explore opportunities <span aria-hidden="true">→</span></span>
+          </Link>
         </section>
 
         <section className={styles.story}>

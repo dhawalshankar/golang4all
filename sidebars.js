@@ -4,6 +4,7 @@ const sidebars = {
     'intro',
     'meetups',
     'resources',
+    'open-source',
     'contribute',
     'code-of-conduct',
   ],

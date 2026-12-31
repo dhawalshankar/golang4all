@@ -1,10 +1,10 @@
 ---
-title: Open Source Go Projects
+title: Open Source
 ---
 
 import {GO_OPEN_SOURCE_PROJECTS} from '@site/src/data/goOpenSource';
 
-# Open Source Go Projects
+# Open Source
 
 Want to contribute to real-world Go codebases? This directory highlights major open-source Go repositories across **GitHub**, **GitLab**, **Bitbucket**, **Codeberg**, and **Gerrit**—not just GitHub.
 

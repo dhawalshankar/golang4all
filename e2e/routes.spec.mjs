@@ -120,3 +120,34 @@ test('/opportunities renders mocked India listings and filters open-source repos
   await expect(page.getByRole('heading', { name: 'GitLab Runner' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Kubernetes' })).toBeHidden();
 });
+
+test('/opportunities hides unavailable category tabs without showing warning banners', async ({ page }) => {
+  await page.route('**/api/opportunities?*', async (route) => {
+    await route.fulfill({
+      json: {
+        configured: true,
+        cached: false,
+        fetchedAt: '2026-12-31T08:00:00Z',
+        jobs: [
+          {
+            title: 'Go Backend Engineer',
+            company: 'Acme India',
+            location: 'Bengaluru, India',
+            url: 'https://example.test/job',
+          },
+        ],
+        hackathons: [],
+        conferences: [],
+        warnings: ['Could not refresh conferences right now.', 'Could not refresh hackathons right now.'],
+      },
+    });
+  });
+
+  const response = await page.goto('/opportunities');
+  expect(response?.status()).toBe(200);
+  await expect(page.getByRole('tab', { name: 'Jobs' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Open Source' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Hackathons' })).toBeHidden();
+  await expect(page.getByRole('tab', { name: 'Conferences' })).toBeHidden();
+  await expect(page.getByText(/Could not refresh/i)).toBeHidden();
+});

@@ -60,13 +60,9 @@ export default function Opportunities() {
     cached: false,
   });
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [unconfigured, setUnconfigured] = useState(false);
 
   const loadOpportunities = useCallback(async (query) => {
     setLoading(true);
-    setError(null);
-    setUnconfigured(false);
 
     const params = new URLSearchParams({type: 'all'});
     if (query) {
@@ -78,7 +74,7 @@ export default function Opportunities() {
       const payload = await response.json().catch(() => null);
 
       if (response.status === 503 && payload?.configured === false) {
-        setUnconfigured(true);
+        console.warn('[opportunities] Live feed is not configured (missing SERPAPI_KEY).');
         setData({
           configured: false,
           jobs: [],
@@ -92,7 +88,25 @@ export default function Opportunities() {
       }
 
       if (!response.ok || !payload) {
-        throw new Error(payload?.error || 'Could not load live opportunities.');
+        console.warn(
+          '[opportunities] Live feed unavailable:',
+          payload?.error || `HTTP ${response.status}`,
+        );
+        setData({
+          configured: true,
+          jobs: [],
+          hackathons: [],
+          conferences: [],
+          warnings: [],
+          fetchedAt: null,
+          cached: false,
+        });
+        return;
+      }
+
+      const warnings = Array.isArray(payload.warnings) ? payload.warnings : [];
+      if (warnings.length > 0) {
+        console.warn('[opportunities]', warnings.join(' '));
       }
 
       setData({
@@ -100,15 +114,14 @@ export default function Opportunities() {
         jobs: Array.isArray(payload.jobs) ? payload.jobs : [],
         hackathons: Array.isArray(payload.hackathons) ? payload.hackathons : [],
         conferences: Array.isArray(payload.conferences) ? payload.conferences : [],
-        warnings: Array.isArray(payload.warnings) ? payload.warnings : [],
+        warnings,
         fetchedAt: payload.fetchedAt || null,
         cached: Boolean(payload.cached),
       });
     } catch (err) {
-      setError(
-        typeof err?.message === 'string' && err.message
-          ? err.message
-          : 'Unable to load live opportunities right now.',
+      console.error(
+        '[opportunities] Failed to fetch live opportunities:',
+        err instanceof Error ? err.message : err,
       );
       setData((prev) => ({
         ...prev,
@@ -116,6 +129,7 @@ export default function Opportunities() {
         hackathons: [],
         conferences: [],
         warnings: [],
+        fetchedAt: null,
       }));
     } finally {
       setLoading(false);
@@ -154,10 +168,45 @@ export default function Opportunities() {
     setAppliedQuery('');
   }
 
+  const hasJobs = data.jobs.length > 0;
+  const hasHackathons = data.hackathons.length > 0;
+  const hasConferences = data.conferences.length > 0;
+
+  const visibleTabs = useMemo(
+    () =>
+      TABS.filter((tab) => {
+        if (tab.key === 'all' || tab.key === 'opensource') {
+          return true;
+        }
+        if (loading) {
+          return false;
+        }
+        if (tab.key === 'jobs') {
+          return hasJobs;
+        }
+        if (tab.key === 'hackathons') {
+          return hasHackathons;
+        }
+        if (tab.key === 'conferences') {
+          return hasConferences;
+        }
+        return false;
+      }),
+    [loading, hasJobs, hasHackathons, hasConferences],
+  );
+
+  useEffect(() => {
+    if (!loading && !visibleTabs.some((tab) => tab.key === activeTab)) {
+      setActiveTab('all');
+    }
+  }, [loading, visibleTabs, activeTab]);
+
   const showLiveSections = activeTab !== 'opensource';
-  const showJobs = activeTab === 'all' || activeTab === 'jobs';
-  const showHackathons = activeTab === 'all' || activeTab === 'hackathons';
-  const showConferences = activeTab === 'all' || activeTab === 'conferences';
+  const showJobs = hasJobs && (activeTab === 'all' || activeTab === 'jobs');
+  const showHackathons =
+    hasHackathons && (activeTab === 'all' || activeTab === 'hackathons');
+  const showConferences =
+    hasConferences && (activeTab === 'all' || activeTab === 'conferences');
   const showOpenSource = activeTab === 'all' || activeTab === 'opensource';
   const lastUpdated = formatFetchedAt(data.fetchedAt);
 
@@ -208,7 +257,7 @@ export default function Opportunities() {
 
             <div className={styles.metaRow}>
               <div className={styles.tabs} role="tablist" aria-label="Opportunity categories">
-                {TABS.map((tab) => (
+                {visibleTabs.map((tab) => (
                   <button
                     key={tab.key}
                     type="button"
@@ -224,7 +273,7 @@ export default function Opportunities() {
                   </button>
                 ))}
               </div>
-              {lastUpdated && !loading && !unconfigured && (
+              {lastUpdated && !loading && (hasJobs || hasHackathons || hasConferences) && (
                 <span className={styles.freshness}>
                   Updated {lastUpdated}
                   {data.cached ? ' · cached' : ''}
@@ -241,43 +290,7 @@ export default function Opportunities() {
             </div>
           )}
 
-          {showLiveSections && !loading && unconfigured && (
-            <div className={styles.notice} role="status">
-              <strong>Live feed is not configured yet.</strong>
-              <p>
-                Set <code>SERPAPI_KEY</code> in the server environment (for
-                example, Vercel project settings or <code>.env.local</code> with{' '}
-                <code>vercel dev --local</code>) to populate live Go jobs,
-                hackathons, and conferences. Curated open-source Go projects
-                below are always available.
-              </p>
-            </div>
-          )}
-
-          {showLiveSections && !loading && error && (
-            <div className={clsx(styles.notice, styles.errorNotice)} role="alert">
-              <p>{error}</p>
-              <button
-                type="button"
-                className={styles.secondaryBtn}
-                onClick={() => loadOpportunities(appliedQuery)}
-              >
-                Retry
-              </button>
-            </div>
-          )}
-
-          {showLiveSections &&
-            !loading &&
-            !error &&
-            !unconfigured &&
-            data.warnings.length > 0 && (
-              <div className={styles.warningBanner} role="status">
-                {data.warnings.join(' ')}
-              </div>
-            )}
-
-          {showJobs && !loading && !unconfigured && !error && (
+          {showJobs && !loading && (
             <section className={styles.section} aria-labelledby="jobs-heading">
               <div className={styles.sectionHeader}>
                 <div>
@@ -327,7 +340,7 @@ export default function Opportunities() {
             </section>
           )}
 
-          {showHackathons && !loading && !unconfigured && !error && (
+          {showHackathons && !loading && (
             <section className={styles.section} aria-labelledby="hackathons-heading">
               <div className={styles.sectionHeader}>
                 <div>
@@ -377,7 +390,7 @@ export default function Opportunities() {
             </section>
           )}
 
-          {showConferences && !loading && !unconfigured && !error && (
+          {showConferences && !loading && (
             <section className={styles.section} aria-labelledby="conferences-heading">
               <div className={styles.sectionHeader}>
                 <div>
@@ -432,7 +445,7 @@ export default function Opportunities() {
               <div className={styles.sectionHeader}>
                 <div>
                   <p className={styles.sectionKicker}>Contribute</p>
-                  <h2 id="oss-heading">Major Open-Source Go Projects</h2>
+                  <h2 id="oss-heading">Open Source</h2>
                   <p className={styles.sectionSub}>
                     Real-world Go codebases across GitHub, GitLab, Bitbucket,
                     Codeberg, and Gerrit. Also available in the{' '}

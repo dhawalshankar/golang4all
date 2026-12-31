@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -232,6 +233,7 @@ func opportunitiesHandlerWithDeps(w http.ResponseWriter, r *http.Request, deps o
 	for res := range results {
 		if res.err != nil {
 			failed++
+			log.Printf("opportunities %s fetch failed: %v", res.name, res.err)
 			resp.Warnings = append(resp.Warnings, "Could not refresh "+res.name+" right now.")
 			continue
 		}
@@ -329,7 +331,7 @@ func doSerpRequest(ctx context.Context, deps opportunitiesDeps, params url.Value
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return errors.New("upstream error")
+		return errors.New("upstream status " + http.StatusText(resp.StatusCode))
 	}
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxUpstreamResponseBytes+1))

@@ -176,6 +176,10 @@ The Go handlers in `api/posts.go` and `api/upload.go` are deployed as Vercel
 functions; the posts endpoint returns published content for the blog and navbar
 search.
 
+### Admin post slugs
+
+Admin post slugs use lowercase letters or digits separated by single hyphens (for example, `go-2027`). The editor generates a slug from a new title until you change the slug manually. Editing an existing post without changing its slug preserves the original URL. The API rejects malformed new slugs and returns HTTP 409 when a slug is already in use.
+
 ### Optional public post search and pagination
 
 `GET /api/posts` without pagination keeps the existing JSON array response

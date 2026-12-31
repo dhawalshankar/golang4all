@@ -12,7 +12,12 @@ import (
 
 func TestPostHandlersLimitRequestBodies(t *testing.T) {
 	handlers := map[string]func(http.ResponseWriter, *http.Request){
-		http.MethodPost: handleCreatePost,
+		http.MethodPost: func(w http.ResponseWriter, r *http.Request) {
+			handleCreatePost(w, r, func(context.Context, string, ...any) pgx.Row {
+				t.Fatal("oversized or invalid body reached database")
+				return nil
+			})
+		},
 		http.MethodPut: func(w http.ResponseWriter, r *http.Request) {
 			handleUpdatePost(w, r, func(context.Context, string, ...any) pgx.Row {
 				t.Fatal("oversized or invalid body reached database")

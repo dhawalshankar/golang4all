@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -74,7 +75,7 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 			handleGetPosts(w, r, db.Pool.Query)
 		}
 	case http.MethodPost:
-		handleCreatePost(w, r)
+		handleCreatePost(w, r, db.Pool.QueryRow)
 	case http.MethodPut:
 		handleUpdatePost(w, r, db.Pool.QueryRow)
 	case http.MethodDelete:
@@ -112,6 +113,19 @@ func handleGetPosts(w http.ResponseWriter, r *http.Request, query func(context.C
 	json.NewEncoder(w).Encode(posts)
 }
 
+const invalidSlugMessage = "slug must contain lowercase letters or digits separated by single hyphens"
+
+var slugPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
+func validSlug(slug string) bool {
+	return slugPattern.MatchString(slug)
+}
+
+func duplicateSlug(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "posts_slug_key"
+}
+
 // maxPostBodyBytes limits the complete JSON request (Markdown and metadata) to 1 MiB.
 const maxPostBodyBytes = 1 << 20
 
@@ -133,7 +147,7 @@ func decodePost(w http.ResponseWriter, r *http.Request, post *BlogPost) bool {
 	return true
 }
 
-func handleCreatePost(w http.ResponseWriter, r *http.Request) {
+func handleCreatePost(w http.ResponseWriter, r *http.Request, queryRow func(context.Context, string, ...any) pgx.Row) {
 	var post BlogPost
 	if !decodePost(w, r, &post) {
 		return
@@ -142,16 +156,24 @@ func handleCreatePost(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "title, slug, content, section are required")
 		return
 	}
+	if !validSlug(post.Slug) {
+		writeErr(w, http.StatusBadRequest, invalidSlugMessage)
+		return
+	}
 	post.CreatedAt = time.Now()
 	post.UpdatedAt = post.CreatedAt
 
-	err := db.Pool.QueryRow(r.Context(),
+	err := queryRow(r.Context(),
 		`INSERT INTO posts (title, slug, content, section, image_url, created_at, updated_at)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
 		post.Title, post.Slug, post.Content, post.Section, post.ImageURL, post.CreatedAt, post.UpdatedAt,
 	).Scan(&post.ID)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "insert failed (slug may already exist)")
+		if duplicateSlug(err) {
+			writeErr(w, http.StatusConflict, "slug is already in use")
+		} else {
+			writeErr(w, http.StatusInternalServerError, "insert failed")
+		}
 		return
 	}
 
@@ -168,6 +190,10 @@ func handleUpdatePost(w http.ResponseWriter, r *http.Request, queryRow func(cont
 		writeErr(w, http.StatusBadRequest, "id is required")
 		return
 	}
+	if post.Slug != "" && !validSlug(post.Slug) {
+		writeErr(w, http.StatusBadRequest, invalidSlugMessage)
+		return
+	}
 	post.UpdatedAt = time.Now()
 
 	// Preserve the stored slug for clients that omit it, and return the value that was saved.
@@ -177,11 +203,10 @@ func handleUpdatePost(w http.ResponseWriter, r *http.Request, queryRow func(cont
 		post.Title, post.Content, post.Section, post.ImageURL, post.UpdatedAt, post.Slug, post.ID,
 	).Scan(&post.Slug)
 	if err != nil {
-		var pgErr *pgconn.PgError
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			writeErr(w, http.StatusNotFound, "post not found")
-		case errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "posts_slug_key":
+		case duplicateSlug(err):
 			writeErr(w, http.StatusConflict, "slug is already in use")
 		default:
 			writeErr(w, http.StatusInternalServerError, "update failed")

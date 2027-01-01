@@ -137,3 +137,25 @@ func TestHandleGetPostsPublishedFilterAndErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestHandlerDoesNotExposeDBInitErrors(t *testing.T) {
+	t.Setenv("NEON_DATABASE_URL", "postgres://admin:supersecret@db.internal:badport/app")
+
+	req := httptest.NewRequest(http.MethodGet, "/api/posts", nil)
+	rec := httptest.NewRecorder()
+	Handler(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected HTTP 500, got %d", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, forbidden := range []string{"supersecret", "postgres://", "db.internal", "NEON_DATABASE_URL"} {
+		if strings.Contains(body, forbidden) {
+			t.Fatalf("response body leaked internal detail %q: %s", forbidden, body)
+		}
+	}
+	var response struct{ Error string }
+	if err := json.NewDecoder(strings.NewReader(body)).Decode(&response); err != nil || response.Error != "db init failed" {
+		t.Fatalf("expected safe error %q, got %q (decode error: %v)", "db init failed", response.Error, err)
+	}
+}

@@ -8,10 +8,17 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"regexp"
 	"sync"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+var dsnCredsPattern = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s@]+@`)
+
+func redactCredentials(msg string) string {
+	return dsnCredsPattern.ReplaceAllString(msg, "${1}[REDACTED]@")
+}
 
 var (
 	Pool *pgxpool.Pool
@@ -31,7 +38,7 @@ func Init(ctx context.Context) error {
 		}
 		cfg, err := pgxpool.ParseConfig(dsn)
 		if err != nil {
-			initErr = fmt.Errorf("parsing NEON_DATABASE_URL: %w", err)
+			initErr = fmt.Errorf("parsing NEON_DATABASE_URL: %s", redactCredentials(err.Error()))
 			return
 		}
 		// Keep this low: Neon's own pooler (the "-pooler" host in the DSN)
@@ -40,7 +47,7 @@ func Init(ctx context.Context) error {
 
 		pool, err := pgxpool.NewWithConfig(ctx, cfg)
 		if err != nil {
-			initErr = fmt.Errorf("creating pool: %w", err)
+			initErr = fmt.Errorf("creating pool: %s", redactCredentials(err.Error()))
 			return
 		}
 		Pool = pool

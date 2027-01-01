@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"mime"
 	"net/http"
 	"os"
@@ -73,6 +74,7 @@ func UploadHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	cld, err := cloudinary.NewFromParams(cloudName, apiKey, apiSecret)
 	if err != nil {
+		log.Printf("api/upload: storage client init failed: %v", err)
 		writeErr(w, http.StatusInternalServerError, "storage client init failed")
 		return
 	}
@@ -81,6 +83,7 @@ func UploadHandler(w http.ResponseWriter, r *http.Request) {
 		Folder: "golangforall-posts",
 	})
 	if err != nil {
+		log.Printf("api/upload: upload to storage failed: %v", err)
 		writeErr(w, http.StatusInternalServerError, "upload to storage failed")
 		return
 	}

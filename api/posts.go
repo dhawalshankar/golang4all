@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -57,6 +58,7 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := db.Init(r.Context()); err != nil {
+		log.Printf("api/posts: db init failed: %v", err)
 		writeErr(w, http.StatusInternalServerError, "db init failed")
 		return
 	}
@@ -89,6 +91,7 @@ func handleGetPosts(w http.ResponseWriter, r *http.Request, query func(context.C
 		`SELECT id, title, slug, content, section, image_url, created_at, updated_at
 		 FROM posts WHERE published = true ORDER BY created_at DESC`)
 	if err != nil {
+		log.Printf("api/posts: query failed: %v", err)
 		writeErr(w, http.StatusInternalServerError, "query failed")
 		return
 	}
@@ -98,6 +101,7 @@ func handleGetPosts(w http.ResponseWriter, r *http.Request, query func(context.C
 	for rows.Next() {
 		var p BlogPost
 		if err := rows.Scan(&p.ID, &p.Title, &p.Slug, &p.Content, &p.Section, &p.ImageURL, &p.CreatedAt, &p.UpdatedAt); err != nil {
+			log.Printf("api/posts: row scan failed: %v", err)
 			writeErr(w, http.StatusInternalServerError, "row scan failed")
 			return
 		}
@@ -156,6 +160,7 @@ func handleCreatePost(w http.ResponseWriter, r *http.Request) {
 		post.Title, post.Slug, post.Content, post.Section, post.ImageURL, post.CreatedAt, post.UpdatedAt,
 	).Scan(&post.ID)
 	if err != nil {
+		log.Printf("api/posts: insert failed: %v", err)
 		writeErr(w, http.StatusInternalServerError, "insert failed (slug may already exist)")
 		return
 	}
@@ -189,6 +194,7 @@ func handleUpdatePost(w http.ResponseWriter, r *http.Request, queryRow func(cont
 		case errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "posts_slug_key":
 			writeErr(w, http.StatusConflict, "slug is already in use")
 		default:
+			log.Printf("api/posts: update failed: %v", err)
 			writeErr(w, http.StatusInternalServerError, "update failed")
 		}
 		return
@@ -207,6 +213,7 @@ func handleDeletePost(w http.ResponseWriter, r *http.Request) {
 
 	tag, err := db.Pool.Exec(r.Context(), `DELETE FROM posts WHERE id=$1`, id)
 	if err != nil {
+		log.Printf("api/posts: delete failed: %v", err)
 		writeErr(w, http.StatusInternalServerError, "delete failed")
 		return
 	}
@@ -302,6 +309,7 @@ func handleFilteredPosts(w http.ResponseWriter, r *http.Request, options publicP
 	}
 	rows, err := query(r.Context(), sql, args...)
 	if err != nil {
+		log.Printf("api/posts: filtered query failed: %v", err)
 		writeErr(w, http.StatusInternalServerError, "query failed")
 		return
 	}
@@ -311,12 +319,14 @@ func handleFilteredPosts(w http.ResponseWriter, r *http.Request, options publicP
 	for rows.Next() {
 		var p BlogPost
 		if err := rows.Scan(&p.ID, &p.Title, &p.Slug, &p.Content, &p.Section, &p.ImageURL, &p.CreatedAt, &p.UpdatedAt); err != nil {
+			log.Printf("api/posts: filtered row scan failed: %v", err)
 			writeErr(w, http.StatusInternalServerError, "row scan failed")
 			return
 		}
 		posts = append(posts, p)
 	}
 	if err := rows.Err(); err != nil {
+		log.Printf("api/posts: filtered row iteration failed: %v", err)
 		writeErr(w, http.StatusInternalServerError, "row iteration failed")
 		return
 	}

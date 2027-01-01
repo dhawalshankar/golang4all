@@ -21,6 +21,14 @@ maintainer decisions work, see [GOVERNANCE.md](GOVERNANCE.md).
 
 The frontend requires Node.js 24 or later. Go 1.24 is required for API changes.
 
+Verify your installed versions:
+
+```bash
+node --version
+npm --version
+go version
+```
+
 ```bash
 git clone https://github.com/DhawalShankar/golang4all.git
 cd golang4all
@@ -29,6 +37,31 @@ npm run start
 ```
 
 The Docusaurus site is available at `http://localhost:3000`.
+
+### Windows setup notes
+
+The commands above and the check commands below (`npm ci`, `npm run start`,
+`npm run build`, `npm run test:smoke`, and `go test ./...`) work in PowerShell,
+Command Prompt (`cmd.exe`), and Git Bash.
+
+- **PowerShell execution policy**: If PowerShell blocks `npm` or `npx` with a
+  message about `npm.ps1` or running scripts being disabled, use `npm.cmd` and
+  `npx.cmd` instead (or run the commands in Command Prompt or Git Bash). You
+  can also allow local scripts for your user profile with:
+
+  ```powershell
+  Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+  ```
+
+- **Paths**: Forward slashes (for example `api/posts.go`) work in Git, Go,
+  Node.js, and PowerShell. In Command Prompt, use backslashes for local file
+  paths (for example `api\posts.go`).
+- **Bash-only scripts**: `tests/verify_post_sections.sh` requires Bash and
+  Docker; on Windows, run it from Git Bash or WSL.
+- **Testing API endpoints in PowerShell**: Use `curl.exe` instead of `curl`
+  (see the README for the local `/api/posts` smoke check).
+- **Restart your terminal** after installing Node.js or Go so `node`, `npm`,
+  and `go` are available on `PATH`.
 
 The Go handlers in `api/` are Vercel functions; `npm run start` does not run
 them. Blog data, navbar blog search results, and image uploads need a
@@ -41,6 +74,26 @@ Use the names in [`.env.example`](.env.example) to configure `.env.local` for a
 local Vercel-compatible runtime, or the server-side environment in Vercel for
 an API deployment. None of these variables is needed for the static frontend
 build or the mocked browser smoke tests.
+
+Copy the template file to `.env.local`:
+
+- **macOS / Linux / Git Bash**:
+
+  ```bash
+  cp .env.example .env.local
+  ```
+
+- **Windows PowerShell**:
+
+  ```powershell
+  Copy-Item .\.env.example .\.env.local
+  ```
+
+- **Windows Command Prompt**:
+
+  ```cmd
+  copy .env.example .env.local
+  ```
 
 | Variable | Required for | Purpose and behavior if missing |
 | --- | --- | --- |
@@ -88,8 +141,10 @@ Run Go checks for API or database changes:
 go test ./...
 ```
 
-The Go packages may report that they have no test files; the command still
-checks that they compile. If a change affects both parts, run both checks.
+Packages without test files (such as `pkg/db`) may report `[no test files]`;
+the command still checks that they compile. All check commands above work on
+macOS/Linux as well as Windows PowerShell, Command Prompt, and Git Bash. If a
+change affects both parts, run both checks.
 
 ## Make a change
 

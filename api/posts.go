@@ -108,6 +108,11 @@ func handleGetPosts(w http.ResponseWriter, r *http.Request, query func(context.C
 		return
 	}
 
+	if err := rows.Err(); err != nil {
+		writeErr(w, http.StatusInternalServerError, "row iteration failed")
+		return
+	}
+	w.Header().Set("Cache-Control", publicPostsCacheControl)
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(posts)
 }
@@ -220,10 +225,11 @@ func writeErr(w http.ResponseWriter, code int, msg string) {
 }
 
 const (
-	defaultPostsLimit   = 20
-	maxPostsLimit       = 100
-	maxPostsOffset      = 1000000
-	maxPostsSearchBytes = 200
+	publicPostsCacheControl = "public, max-age=0, s-maxage=30, stale-while-revalidate=60"
+	defaultPostsLimit       = 20
+	maxPostsLimit           = 100
+	maxPostsOffset          = 1000000
+	maxPostsSearchBytes     = 200
 )
 
 type publicPostsOptions struct {
@@ -315,6 +321,7 @@ func handleFilteredPosts(w http.ResponseWriter, r *http.Request, options publicP
 		return
 	}
 
+	w.Header().Set("Cache-Control", publicPostsCacheControl)
 	w.WriteHeader(http.StatusOK)
 	if !options.paginated {
 		// Search alone retains the legacy unpaged response shape.

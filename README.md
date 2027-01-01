@@ -176,6 +176,15 @@ The Go handlers in `api/posts.go` and `api/upload.go` are deployed as Vercel
 functions; the posts endpoint returns published content for the blog and navbar
 search.
 
+### Public posts caching
+
+Successful public `GET /api/posts` responses, including search and pagination,
+send `Cache-Control: public, max-age=0, s-maxage=30, stale-while-revalidate=60`.
+Shared caches may reuse each URL for 30 seconds and serve stale content for up
+to 60 additional seconds while revalidating. Browsers must revalidate on reuse.
+Changes to posts may therefore take time to appear in cached responses.
+Mutation and error responses do not receive this cache policy.
+
 ### Optional public post search and pagination
 
 `GET /api/posts` without pagination keeps the existing JSON array response

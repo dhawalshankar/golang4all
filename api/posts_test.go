@@ -213,7 +213,7 @@ func TestDeletePostRejectsMissingID(t *testing.T) {
 
 func TestCreatePostSuccess(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/posts", strings.NewReader(
-		`{"title":"Test title","slug":"test-title","content":"Test content","section":"Go"}`,
+		`{"title":"Test title","slug":"test-title","content":"Test content","section":"fundamentals"}`,
 	))
 	rec := httptest.NewRecorder()
 
@@ -245,7 +245,7 @@ func TestCreatePostSuccess(t *testing.T) {
 
 func TestCreatePostDatabaseError(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/posts", strings.NewReader(
-		`{"title":"Test title","slug":"test-title","content":"Test content","section":"Go"}`,
+		`{"title":"Test title","slug":"test-title","content":"Test content","section":"fundamentals"}`,
 	))
 	rec := httptest.NewRecorder()
 
@@ -329,5 +329,86 @@ func TestDeletePostDatabaseError(t *testing.T) {
 	}
 	if response.Error != "delete failed" {
 		t.Fatalf("unexpected error response: %q", response.Error)
+	}
+}
+
+func TestHandleCreatePostSectionValidation(t *testing.T) {
+	adminSections := []string{"fundamentals", "backend", "systems", "projects", "now", "meetups", "announcements"}
+	for _, section := range adminSections {
+		t.Run("accepts "+section, func(t *testing.T) {
+			body := `{"title":"T","slug":"s-` + section + `","content":"c","section":"` + section + `"}`
+			req := httptest.NewRequest(http.MethodPost, "/api/posts", strings.NewReader(body))
+			rec := httptest.NewRecorder()
+
+			called := false
+			handleCreatePostWithQueryRow(rec, req, func(_ context.Context, query string, args ...any) pgx.Row {
+				called = true
+				if !strings.Contains(query, "INSERT INTO posts") {
+					t.Fatalf("unexpected query: %s", query)
+				}
+				if got := args[3]; got != section {
+					t.Fatalf("expected section %q, got %v", section, got)
+				}
+				return testPostUpdateRow(func(dest ...any) error {
+					*dest[0].(*string) = "post-id"
+					return nil
+				})
+			})
+
+			if !called {
+				t.Fatalf("expected query to run for supported section %q", section)
+			}
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("expected HTTP 201, got %d: %s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+
+	t.Run("rejects unsupported section", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/posts", strings.NewReader(`{"title":"T","slug":"s","content":"c","section":"unknown-section"}`))
+		rec := httptest.NewRecorder()
+
+		called := false
+		handleCreatePostWithQueryRow(rec, req, func(_ context.Context, _ string, _ ...any) pgx.Row {
+			called = true
+			return testPostUpdateRow(func(...any) error { return nil })
+		})
+
+		if called {
+			t.Fatal("expected query not to run for unsupported section")
+		}
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected HTTP 400, got %d: %s", rec.Code, rec.Body.String())
+		}
+		var response struct {
+			Error string `json:"error"`
+		}
+		if err := json.NewDecoder(rec.Body).Decode(&response); err != nil || response.Error != "section is not supported" {
+			t.Fatalf("expected unsupported section error, got %q (err=%v)", response.Error, err)
+		}
+	})
+}
+
+func TestHandleUpdatePostRejectsUnsupportedSection(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPut, "/api/posts", strings.NewReader(`{"id":"00000000-0000-4000-8000-000000000001","section":"unknown-section"}`))
+	rec := httptest.NewRecorder()
+
+	called := false
+	handleUpdatePost(rec, req, func(_ context.Context, _ string, _ ...any) pgx.Row {
+		called = true
+		return testPostUpdateRow(func(...any) error { return nil })
+	})
+
+	if called {
+		t.Fatal("expected query not to run for unsupported section")
+	}
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected HTTP 400, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var response struct {
+		Error string `json:"error"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&response); err != nil || response.Error != "section is not supported" {
+		t.Fatalf("expected unsupported section error, got %q (err=%v)", response.Error, err)
 	}
 }

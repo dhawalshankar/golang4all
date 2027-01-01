@@ -33,6 +33,27 @@ func isAuthorizedAdmin(r *http.Request) bool {
 	return subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) == 1
 }
 
+var allowedPostSections = map[string]struct{}{
+	// Sections presented by the admin UI.
+	"fundamentals":  {},
+	"backend":       {},
+	"systems":       {},
+	"projects":      {},
+	"now":           {},
+	"meetups":       {},
+	"announcements": {},
+	// Legacy section keys kept valid by migrations/002 for existing rows.
+	"tutorials":  {},
+	"india-tech": {},
+	"jobs":       {},
+	"news":       {},
+}
+
+func isAllowedPostSection(section string) bool {
+	_, ok := allowedPostSections[section]
+	return ok
+}
+
 type BlogPost struct {
 	ID        string    `json:"id"`
 	Title     string    `json:"title"`
@@ -156,6 +177,10 @@ func handleCreatePostWithQueryRow(
 		writeErr(w, http.StatusBadRequest, "title, slug, content, section are required")
 		return
 	}
+	if !isAllowedPostSection(post.Section) {
+		writeErr(w, http.StatusBadRequest, "section is not supported")
+		return
+	}
 
 	post.CreatedAt = time.Now()
 	post.UpdatedAt = post.CreatedAt
@@ -183,6 +208,10 @@ func handleUpdatePost(w http.ResponseWriter, r *http.Request, queryRow func(cont
 	}
 	if post.ID == "" {
 		writeErr(w, http.StatusBadRequest, "id is required")
+		return
+	}
+	if post.Section != "" && !isAllowedPostSection(post.Section) {
+		writeErr(w, http.StatusBadRequest, "section is not supported")
 		return
 	}
 	post.UpdatedAt = time.Now()

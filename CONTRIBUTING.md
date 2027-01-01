@@ -77,7 +77,8 @@ npm run test:smoke
 ```
 
 The suite starts the locally built site and checks the home, about, blog, and admin
-routes. It mocks post and image-upload API responses; no Vercel, database, Cloudinary,
+routes, and covers creating, editing and deleting posts in the admin console. It
+mocks post and image-upload API responses; no Vercel, database, Cloudinary,
 or real admin credentials are required. CI installs the browser dependencies and
 runs this suite after the existing frontend build. The Go handler tests remain
 separate.

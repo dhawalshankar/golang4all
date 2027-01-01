@@ -112,10 +112,6 @@ func handleGetPosts(w http.ResponseWriter, r *http.Request, query func(context.C
 		return
 	}
 
-	if err := rows.Err(); err != nil {
-		writeErr(w, http.StatusInternalServerError, "row iteration failed")
-		return
-	}
 	w.Header().Set("Cache-Control", publicPostsCacheControl)
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(posts)
@@ -143,22 +139,33 @@ func decodePost(w http.ResponseWriter, r *http.Request, post *BlogPost) bool {
 }
 
 func handleCreatePost(w http.ResponseWriter, r *http.Request) {
+	handleCreatePostWithQueryRow(w, r, db.Pool.QueryRow)
+}
+
+func handleCreatePostWithQueryRow(
+	w http.ResponseWriter,
+	r *http.Request,
+	queryRow func(context.Context, string, ...any) pgx.Row,
+) {
 	var post BlogPost
 	if !decodePost(w, r, &post) {
 		return
 	}
+
 	if post.Title == "" || post.Slug == "" || post.Content == "" || post.Section == "" {
 		writeErr(w, http.StatusBadRequest, "title, slug, content, section are required")
 		return
 	}
+
 	post.CreatedAt = time.Now()
 	post.UpdatedAt = post.CreatedAt
 
-	err := db.Pool.QueryRow(r.Context(),
+	err := queryRow(r.Context(),
 		`INSERT INTO posts (title, slug, content, section, image_url, created_at, updated_at)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
 		post.Title, post.Slug, post.Content, post.Section, post.ImageURL, post.CreatedAt, post.UpdatedAt,
 	).Scan(&post.ID)
+
 	if err != nil {
 		log.Printf("api/posts: insert failed: %v", err)
 		writeErr(w, http.StatusInternalServerError, "insert failed (slug may already exist)")
@@ -205,13 +212,21 @@ func handleUpdatePost(w http.ResponseWriter, r *http.Request, queryRow func(cont
 }
 
 func handleDeletePost(w http.ResponseWriter, r *http.Request) {
+	handleDeletePostWithExec(w, r, db.Pool.Exec)
+}
+
+func handleDeletePostWithExec(
+	w http.ResponseWriter,
+	r *http.Request,
+	exec func(context.Context, string, ...any) (pgconn.CommandTag, error),
+) {
 	id := r.URL.Query().Get("id")
 	if id == "" {
 		writeErr(w, http.StatusBadRequest, "id query param is required")
 		return
 	}
 
-	tag, err := db.Pool.Exec(r.Context(), `DELETE FROM posts WHERE id=$1`, id)
+	tag, err := exec(r.Context(), `DELETE FROM posts WHERE id=$1`, id)
 	if err != nil {
 		log.Printf("api/posts: delete failed: %v", err)
 		writeErr(w, http.StatusInternalServerError, "delete failed")

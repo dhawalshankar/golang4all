@@ -159,3 +159,175 @@ func TestHandlerDoesNotExposeDBInitErrors(t *testing.T) {
 		t.Fatalf("expected safe error %q, got %q (decode error: %v)", "db init failed", response.Error, err)
 	}
 }
+
+func TestCreatePostRejectsInvalidJSON(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/api/posts", strings.NewReader("{invalid"))
+	rec := httptest.NewRecorder()
+
+	handleCreatePost(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCreatePostRejectsMissingRequiredFields(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/api/posts", strings.NewReader(
+		`{"title":"Test title","slug":"test-title"}`,
+	))
+	rec := httptest.NewRecorder()
+
+	handleCreatePost(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestUpdatePostRejectsMissingID(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPut, "/api/posts", strings.NewReader(
+		`{"title":"Updated title"}`,
+	))
+	rec := httptest.NewRecorder()
+
+	handleUpdatePost(rec, req, func(context.Context, string, ...any) pgx.Row {
+		t.Fatal("database should not be queried when ID is missing")
+		return nil
+	})
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDeletePostRejectsMissingID(t *testing.T) {
+	req := httptest.NewRequest(http.MethodDelete, "/api/posts", nil)
+	rec := httptest.NewRecorder()
+
+	handleDeletePost(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCreatePostSuccess(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/api/posts", strings.NewReader(
+		`{"title":"Test title","slug":"test-title","content":"Test content","section":"Go"}`,
+	))
+	rec := httptest.NewRecorder()
+
+	handleCreatePostWithQueryRow(rec, req, func(_ context.Context, query string, args ...any) pgx.Row {
+		if !strings.Contains(query, "INSERT INTO posts") {
+			t.Fatalf("expected INSERT query, got %s", query)
+		}
+		if len(args) != 7 {
+			t.Fatalf("expected 7 query arguments, got %d", len(args))
+		}
+		return testPostUpdateRow(func(dest ...any) error {
+			*dest[0].(*string) = "post-123"
+			return nil
+		})
+	})
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var post BlogPost
+	if err := json.NewDecoder(rec.Body).Decode(&post); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if post.ID != "post-123" {
+		t.Fatalf("expected ID post-123, got %q", post.ID)
+	}
+}
+
+func TestCreatePostDatabaseError(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/api/posts", strings.NewReader(
+		`{"title":"Test title","slug":"test-title","content":"Test content","section":"Go"}`,
+	))
+	rec := httptest.NewRecorder()
+
+	handleCreatePostWithQueryRow(rec, req, func(context.Context, string, ...any) pgx.Row {
+		return testPostUpdateRow(func(...any) error {
+			return errors.New("database unavailable")
+		})
+	})
+
+	var response struct {
+		Error string `json:"error"`
+	}
+	err := json.NewDecoder(rec.Body).Decode(&response)
+
+	if rec.Code != http.StatusInternalServerError || err != nil {
+		t.Fatalf("expected 500, got %d (decode error: %v)", rec.Code, err)
+	}
+	if response.Error != "insert failed (slug may already exist)" {
+		t.Fatalf("unexpected error response: %q", response.Error)
+	}
+}
+
+func TestDeletePostSuccess(t *testing.T) {
+	req := httptest.NewRequest(http.MethodDelete, "/api/posts?id=post-123", nil)
+	rec := httptest.NewRecorder()
+
+	handleDeletePostWithExec(rec, req, func(_ context.Context, query string, args ...any) (pgconn.CommandTag, error) {
+		if !strings.Contains(query, "DELETE FROM posts") {
+			t.Fatalf("expected DELETE query, got %s", query)
+		}
+		if len(args) != 1 || args[0] != "post-123" {
+			t.Fatalf("expected post ID post-123, got %v", args)
+		}
+		return pgconn.NewCommandTag("DELETE 1"), nil
+	})
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var response struct {
+		Status string `json:"status"`
+		ID     string `json:"id"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if response.Status != "deleted" || response.ID != "post-123" {
+		t.Fatalf("unexpected response: %+v", response)
+	}
+}
+
+func TestDeletePostNotFound(t *testing.T) {
+	req := httptest.NewRequest(http.MethodDelete, "/api/posts?id=missing", nil)
+	rec := httptest.NewRecorder()
+
+	handleDeletePostWithExec(rec, req, func(context.Context, string, ...any) (pgconn.CommandTag, error) {
+		return pgconn.NewCommandTag("DELETE 0"), nil
+	})
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDeletePostDatabaseError(t *testing.T) {
+	req := httptest.NewRequest(http.MethodDelete, "/api/posts?id=post-123", nil)
+	rec := httptest.NewRecorder()
+
+	handleDeletePostWithExec(rec, req, func(context.Context, string, ...any) (pgconn.CommandTag, error) {
+		return pgconn.CommandTag{}, errors.New("database unavailable")
+	})
+
+	var response struct {
+		Error string `json:"error"`
+	}
+	err := json.NewDecoder(rec.Body).Decode(&response)
+
+	if rec.Code != http.StatusInternalServerError || err != nil {
+		t.Fatalf("expected 500, got %d (decode error: %v)", rec.Code, err)
+	}
+	if response.Error != "delete failed" {
+		t.Fatalf("unexpected error response: %q", response.Error)
+	}
+}

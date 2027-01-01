@@ -204,3 +204,32 @@ func TestUploadHandlerRejectsMissingStorageConfiguration(t *testing.T) {
 		})
 	}
 }
+
+func TestUploadHandlerRejectsInvalidMultipartForm(t *testing.T) {
+	t.Setenv("ADMIN_AUTH_TOKEN", "test-token")
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/api/upload",
+		strings.NewReader("this is not a valid multipart form"),
+	)
+	req.Header.Set("Content-Type", "multipart/form-data; boundary=invalid")
+	req.Header.Set("X-Admin-Auth", "test-token")
+
+	rec := httptest.NewRecorder()
+	UploadHandler(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected status 400, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var response struct {
+		Error string `json:"error"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if response.Error != "invalid multipart form" {
+		t.Fatalf("expected invalid multipart form error, got %q", response.Error)
+	}
+}

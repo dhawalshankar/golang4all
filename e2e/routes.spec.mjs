@@ -39,6 +39,15 @@ test('/blog renders a post returned by the mocked API', async ({ page }) => {
   await expect(page.getByRole('heading', { name: post.title, exact: true })).toBeVisible();
 });
 
+test('an unknown blog route renders the application 404 page', async ({ page }) => {
+  const response = await page.goto('/blog/non-existent-smoke-test-post');
+  expect(response?.status()).toBe(404);
+  await expect(page.getByRole('heading', { level: 1, name: 'This page took a wrong turn.' })).toBeVisible();
+  await expect(page.getByText('404 / PAGE NOT FOUND', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Return to GolangForAll/ })).toHaveAttribute('href', '/');
+  await expect(page.getByRole('heading', { name: post.title, exact: true })).toHaveCount(0);
+});
+
 test('/admin loads posts and inserts an uploaded image using mocked APIs', async ({ page }) => {
   const fakeToken = 'smoke-test-token';
   const imageURL = 'https://example.test/smoke.png';

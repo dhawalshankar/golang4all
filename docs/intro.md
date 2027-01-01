@@ -12,7 +12,7 @@ We are here to bring **people** together—now a strong community of **100+ memb
 
 ### 🧑‍💻 Meetups
 
-We organize Go meetups where developers can meet, learn, discuss, and share their experiences.
+We organize [Go meetups](./meetups.md) where developers can meet, learn, discuss, and share their experiences.
 
 ### 🎤 Talks & Workshops
 
@@ -20,11 +20,11 @@ A space for developers to share what they know—from Go fundamentals to product
 
 ### 🏗️ Build & Contribute
 
-We encourage people to build projects, explore the Go ecosystem, and contribute to open source together.
+We encourage people to build projects, explore the Go ecosystem, and [contribute to open source](./open-source.md) together.
 
 ### 📚 Learn
 
-We maintain a simple collection of useful Go resources, guides, and community knowledge for developers at different stages of their journey.
+We maintain a simple collection of [useful Go resources](./resources.md), guides, and community knowledge for developers at different stages of their journey.
 
 ### 🌍 Grow the Community
 

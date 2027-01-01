@@ -117,23 +117,7 @@ func TestPublicPostsPaginatedResponseAndSQL(t *testing.T) {
 				}
 				return rows, nil
 			})
-			var page publicPostsPage
-			if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil || rec.Code != http.StatusOK {
-				t.Fatalf("expected page and 200, got %d %s (%v)", rec.Code, rec.Body.String(), err)
-			}
-			if page.Posts == nil {
-				t.Fatal("paginated empty response must be an array, not null")
-			}
-			ids := make([]string, 0, len(page.Posts))
-			for _, post := range page.Posts {
-				ids = append(ids, post.ID)
-			}
-			if !reflect.DeepEqual(ids, tc.wantIds) || page.HasMore != tc.hasMore || page.Limit != tc.options.limit || page.Offset != tc.options.offset {
-				t.Fatalf("unexpected page: %+v", page)
-			}
-			if tc.next < 0 && page.NextOffset != nil || tc.next >= 0 && (page.NextOffset == nil || *page.NextOffset != tc.next) {
-				t.Fatalf("incorrect nextOffset: %+v", page.NextOffset)
-			}
+			assertPostsPage(t, rec, tc.options, tc.wantIds, tc.hasMore, tc.next)
 			if !rows.closed {
 				t.Fatal("rows not closed")
 			}
@@ -184,6 +168,63 @@ func TestFilteredPostsDatabaseErrors(t *testing.T) {
 			if tc.queryErr == nil && !rows.closed {
 				t.Fatal("rows not closed after database error")
 			}
+		})
+	}
+}
+
+func assertPostsPage(t *testing.T, rec *httptest.ResponseRecorder, options publicPostsOptions, wantIDs []string, hasMore bool, next int) {
+	t.Helper()
+	var page publicPostsPage
+	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("expected page and 200, got %d %s (%v)", rec.Code, rec.Body.String(), err)
+	}
+	if page.Posts == nil {
+		t.Fatal("paginated empty response must be an array, not null")
+	}
+	ids := make([]string, 0, len(page.Posts))
+	for _, post := range page.Posts {
+		ids = append(ids, post.ID)
+	}
+	if !reflect.DeepEqual(ids, wantIDs) || page.HasMore != hasMore || page.Limit != options.limit || page.Offset != options.offset {
+		t.Fatalf("unexpected page: %+v", page)
+	}
+	if next < 0 && page.NextOffset != nil || next >= 0 && (page.NextOffset == nil || *page.NextOffset != next) {
+		t.Fatalf("incorrect nextOffset: %+v", page.NextOffset)
+	}
+}
+
+func TestPublicPostsPaginationPostgres(t *testing.T) {
+	const first = "00000000-0000-0000-0000-000000000002"
+	const second = "00000000-0000-0000-0000-000000000001"
+	for _, tc := range []struct {
+		name   string
+		offset int
+		ids    []string
+		next   int
+	}{
+		{"next page", 0, []string{first}, 1},
+		{"last page", 1, []string{second}, -1},
+		{"empty page", 2, []string{}, -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tx := postgresFixture(t)
+			// Reuse the same keys in every subtest. Equal timestamps exercise
+			// the ID tie breaker, and the newer draft must never be returned.
+			_, err := tx.Exec(t.Context(), `INSERT INTO posts
+ (id,title,slug,content,section,published,created_at) VALUES
+ ($1,'Go 100%','first','','backend',true,'2026-01-01'),
+ ($2,'Second','second','go 100%','backend',true,'2026-01-01'),
+ (gen_random_uuid(),'Go 100%','draft','','backend',false,'2026-01-02'),
+ (gen_random_uuid(),'Go 1000','other','','backend',true,'2026-01-03')`, first, second)
+			if err != nil {
+				t.Fatalf("seed posts: %v", err)
+			}
+			opts := publicPostsOptions{paginated: true, limit: 1, offset: tc.offset, search: "go 100%"}
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/posts", nil)
+			handleFilteredPosts(rec, req, opts, tx.Query)
+			assertPostsPage(t, rec, opts, tc.ids, tc.next >= 0, tc.next)
 		})
 	}
 }

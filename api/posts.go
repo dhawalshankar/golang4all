@@ -88,7 +88,7 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 
 func handleGetPosts(w http.ResponseWriter, r *http.Request, query func(context.Context, string, ...any) (pgx.Rows, error)) {
 	rows, err := query(r.Context(),
-		`SELECT id, title, slug, content, section, image_url, created_at, updated_at
+		`SELECT id, title, slug, content, section, COALESCE(image_url, ''), created_at, updated_at
 		 FROM posts WHERE published = true ORDER BY created_at DESC`)
 	if err != nil {
 		log.Printf("api/posts: query failed: %v", err)

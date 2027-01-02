@@ -211,6 +211,10 @@ func TestOpportunitiesFetchesFiltersUnsafeURLsAndCaches(t *testing.T) {
 	if strings.Contains(rec.Body.String(), "test-serp-key") {
 		t.Fatal("API key must never appear in response")
 	}
+	const wantCacheControl = "public, s-maxage=3600, stale-while-revalidate=86400"
+	if got := rec.Header().Get("Cache-Control"); got != wantCacheControl {
+		t.Fatalf("Cache-Control = %q, want %q for a complete response", got, wantCacheControl)
+	}
 
 	var payload OpportunitiesResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
@@ -279,6 +283,9 @@ func TestOpportunitiesPartialFailureAndNoKeyLeak(t *testing.T) {
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 for partial success; body=%s", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("Cache-Control = %q, want %q for a partial response", got, "no-store")
 	}
 	if strings.Contains(rec.Body.String(), "test-serp-key") || strings.Contains(rec.Body.String(), "raw upstream") {
 		t.Fatalf("response leaked internal error: %s", rec.Body.String())

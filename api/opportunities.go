@@ -258,9 +258,11 @@ func opportunitiesHandlerWithDeps(w http.ResponseWriter, r *http.Request, deps o
 	// Only cache complete responses so transient upstream failures retry cleanly.
 	if len(resp.Warnings) == 0 {
 		deps.cache.set(cacheKey, resp, now)
+		w.Header().Set("Cache-Control", "public, s-maxage=3600, stale-while-revalidate=86400")
+	} else {
+		w.Header().Set("Cache-Control", "no-store")
 	}
 
-	w.Header().Set("Cache-Control", "public, s-maxage=3600, stale-while-revalidate=86400")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(resp)
 }

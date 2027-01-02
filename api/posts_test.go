@@ -93,6 +93,9 @@ func TestHandleGetPostsPublishedFilterAndErrors(t *testing.T) {
 			if !strings.Contains(sql, "WHERE published = true") {
 				t.Fatalf("expected SQL to filter published = true, got: %s", sql)
 			}
+			if !strings.Contains(sql, "COALESCE(image_url, '')") {
+				t.Fatalf("expected SQL to replace a NULL image_url, got: %s", sql)
+			}
 			return rows, nil
 		})
 
@@ -329,5 +332,25 @@ func TestDeletePostDatabaseError(t *testing.T) {
 	}
 	if response.Error != "delete failed" {
 		t.Fatalf("unexpected error response: %q", response.Error)
+	}
+}
+
+func TestHandleGetPostsNullImageURLPostgres(t *testing.T) {
+	tx := postgresFixture(t)
+	if _, err := tx.Exec(t.Context(), `INSERT INTO posts (title, slug, content, section)
+		VALUES ('No image', 'no-image', 'body', 'backend')`); err != nil {
+		t.Fatalf("seed post without an image: %v", err)
+	}
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/posts", nil)
+	rec := httptest.NewRecorder()
+
+	handleGetPosts(rec, req, tx.Query)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected HTTP 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var posts []BlogPost
+	if err := json.NewDecoder(rec.Body).Decode(&posts); err != nil || len(posts) != 1 || posts[0].Slug != "no-image" || posts[0].ImageURL != "" {
+		t.Fatalf("expected one post with an empty imageUrl, got %+v (err=%v)", posts, err)
 	}
 }

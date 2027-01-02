@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -48,6 +49,59 @@ func TestOpportunitiesValidatesQueryParams(t *testing.T) {
 
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want %d; body=%s", rec.Code, http.StatusBadRequest, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestParseOpportunitiesOptions(t *testing.T) {
+	tests := []struct {
+		name    string
+		raw     string
+		want    opportunitiesOptions
+		wantErr bool
+	}{
+		{name: "defaults", want: opportunitiesOptions{kind: "all"}},
+		{name: "empty defaults", raw: "type=&q=+++  ", want: opportunitiesOptions{kind: "all"}},
+		{name: "normalized type and search", raw: "type=+JoBs+&q=+Go+developer+", want: opportunitiesOptions{kind: "jobs", query: "Go developer"}},
+		{name: "hackathons", raw: "type=hackathons", want: opportunitiesOptions{kind: "hackathons"}},
+		{name: "conferences and unicode", raw: "type=conferences&q=" + url.QueryEscape("दिल्ली"), want: opportunitiesOptions{kind: "conferences", query: "दिल्ली"}},
+		{name: "explicit all", raw: "type=all&q=Go", want: opportunitiesOptions{kind: "all", query: "Go"}},
+		{name: "byte limit", raw: "q=" + url.QueryEscape(strings.Repeat("é", 50)), want: opportunitiesOptions{kind: "all", query: strings.Repeat("é", 50)}},
+		{name: "over byte limit", raw: "q=" + url.QueryEscape(strings.Repeat("é", 51)), wantErr: true},
+		{name: "duplicate type", raw: "type=jobs&type=jobs", wantErr: true},
+		{name: "duplicate empty query", raw: "q=&q=", wantErr: true},
+		{name: "unknown type", raw: "type=jobs123", wantErr: true},
+		{name: "unknown parameter", raw: "query=Go", wantErr: true},
+		{name: "invalid escape", raw: "q=%zz", wantErr: true},
+		{name: "invalid utf8", raw: "q=%FF", wantErr: true},
+		{name: "nul", raw: "q=%00", wantErr: true},
+		{name: "control in query", raw: "q=Go%0Adeveloper", wantErr: true},
+		{name: "control in type", raw: "type=jobs%09", wantErr: true},
+		{name: "raw query limit", raw: "q=" + strings.Repeat("+", maxOpportunityRawQueryBytes), wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseOpportunitiesOptions(tt.raw)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("error = %v, wantErr = %v", err, tt.wantErr)
+			}
+			if !tt.wantErr && got != tt.want {
+				t.Fatalf("options = %+v, want %+v", got, tt.want)
+			}
+			if tt.wantErr {
+				req := httptest.NewRequest(http.MethodGet, "/api/opportunities", nil)
+				req.URL.RawQuery = tt.raw
+				rec := httptest.NewRecorder()
+				deps := testOpportunitiesDeps("", "")
+				deps.apiKey = func() string {
+					t.Fatal("invalid query must be rejected before checking configuration")
+					return ""
+				}
+				opportunitiesHandlerWithDeps(rec, req, deps)
+				if rec.Code != http.StatusBadRequest {
+					t.Fatalf("status = %d, want 400", rec.Code)
+				}
 			}
 		})
 	}

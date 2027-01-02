@@ -396,6 +396,13 @@ protects administrative API operations. `SERPAPI_KEY` powers the cached
 across India; without it, `/opportunities` degrades gracefully and still shows
 the curated open-source Go repositories.
 
+The endpoint accepts optional `type` and `q` query parameters. `type` can be
+`all`, `jobs`, `hackathons`, or `conferences` and defaults to `all` when empty.
+`q` is trimmed, may be empty, and is limited to 100 UTF-8 bytes. Each parameter
+may appear only once. Unknown parameters, malformed encoding, control characters
+and query strings over 1024 bytes return HTTP 400. For example,
+`/api/opportunities?type=jobs&q=backend`.
+
 The variable names are also listed in `.env.example`.
 
 Do **not** commit `.env.local`, credentials, tokens, or production secrets to

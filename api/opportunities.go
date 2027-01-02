@@ -13,18 +13,20 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
 const (
-	serpAPIBaseURL           = "https://serpapi.com/search.json"
-	serpAPITimeout           = 8 * time.Second
-	maxUpstreamResponseBytes = 2 << 20 // 2 MiB
-	maxOpportunityQueryBytes = 100
-	maxItemsPerCategory      = 12
-	maxDescriptionRunes      = 240
-	opportunitiesCacheTTL    = 6 * time.Hour
-	maxCacheEntries          = 64
+	serpAPIBaseURL              = "https://serpapi.com/search.json"
+	serpAPITimeout              = 8 * time.Second
+	maxUpstreamResponseBytes    = 2 << 20 // 2 MiB
+	maxOpportunityQueryBytes    = 100
+	maxOpportunityRawQueryBytes = 1024
+	maxItemsPerCategory         = 12
+	maxDescriptionRunes         = 240
+	opportunitiesCacheTTL       = 6 * time.Hour
+	maxCacheEntries             = 64
 )
 
 type JobItem struct {
@@ -265,13 +267,21 @@ func opportunitiesHandlerWithDeps(w http.ResponseWriter, r *http.Request, deps o
 
 func parseOpportunitiesOptions(rawQuery string) (opportunitiesOptions, error) {
 	opts := opportunitiesOptions{kind: "all"}
+	if len(rawQuery) > maxOpportunityRawQueryBytes {
+		return opts, errors.New("query string must be at most 1024 bytes")
+	}
 	values, err := url.ParseQuery(rawQuery)
 	if err != nil {
 		return opts, errors.New("invalid query parameters")
 	}
+	for key := range values {
+		if key != "type" && key != "q" {
+			return opts, errors.New("unsupported query parameter")
+		}
+	}
 
 	if types, present := values["type"]; present {
-		if len(types) != 1 {
+		if len(types) != 1 || !validOpportunityValue(types[0]) {
 			return opts, errors.New("type must be one of all, jobs, hackathons, or conferences")
 		}
 		kind := strings.ToLower(strings.TrimSpace(types[0]))
@@ -286,8 +296,8 @@ func parseOpportunitiesOptions(rawQuery string) (opportunitiesOptions, error) {
 	}
 
 	if queries, present := values["q"]; present {
-		if len(queries) != 1 || !utf8.ValidString(queries[0]) || strings.ContainsRune(queries[0], '\x00') {
-			return opts, errors.New("q must be a single UTF-8 string without NUL bytes")
+		if len(queries) != 1 || !validOpportunityValue(queries[0]) {
+			return opts, errors.New("q must be a single UTF-8 string without control characters")
 		}
 		opts.query = strings.TrimSpace(queries[0])
 		if len(opts.query) > maxOpportunityQueryBytes {
@@ -296,6 +306,10 @@ func parseOpportunitiesOptions(rawQuery string) (opportunitiesOptions, error) {
 	}
 
 	return opts, nil
+}
+
+func validOpportunityValue(value string) bool {
+	return utf8.ValidString(value) && strings.IndexFunc(value, unicode.IsControl) == -1
 }
 
 func buildJobQuery(extra string) string {
